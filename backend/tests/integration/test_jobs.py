@@ -66,7 +66,7 @@ async def enqueue_and_run(
 
 async def run_worker(settings: Settings, handlers: Mapping[str, JobHandler]) -> None:
     """Process everything queued, then stop."""
-    config = build_settings(settings, handlers)
+    config = build_settings(settings, handlers, {})
     worker = Worker(
         config["queue"],
         config["functions"],

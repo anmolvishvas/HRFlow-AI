@@ -107,6 +107,17 @@ async def _store_state(redis: Redis, context: TenantContext, state: UserState) -
         _log.warning("principal_cache_unavailable")
 
 
+async def evict_principal(redis: Redis, context: TenantContext) -> None:
+    """Drop the cached state, so a password, role or status change applies at once.
+
+    If Redis is unavailable the entry still expires within 60 s (FR-AUTH-09).
+    """
+    try:
+        await redis.delete(_cache_key(context))
+    except RedisError:
+        _log.warning("principal_cache_unavailable")
+
+
 async def load_user_state(db: Database, context: TenantContext) -> UserState | None:
     """The user's status, token version and roles, and the organisation's status.
 

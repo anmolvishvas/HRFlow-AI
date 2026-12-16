@@ -20,9 +20,11 @@ from saq.types import Context, SettingsDict
 from app.core import email, jobs
 from app.core.config import Settings, get_settings
 from app.core.db import Database, create_database
+from app.core.email import EmailTemplate, Renderer
 from app.core.jobs import ClaimedJob, JobFailed
 from app.core.logging import configure_logging
 from app.core.tenancy import TenantContext
+from app.modules.auth import service as auth_service
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,11 @@ JobHandler = Callable[[WorkerDeps, ClaimedJob], Awaitable[Mapping[str, str] | No
 
 # job_type -> handler. Modules add their jobs here as they arrive (ARCHITECTURE §10.9).
 HANDLERS: Mapping[str, JobHandler] = {}
+
+# template -> renderer. Modules add their email templates here as they arrive.
+EMAIL_RENDERERS: Mapping[EmailTemplate, Renderer] = {
+    EmailTemplate.PASSWORD_RESET: auth_service.render_password_reset,
+}
 
 UNKNOWN_JOB_TYPE = "This job type is not available."
 
@@ -88,8 +95,12 @@ async def run_job(
     _log.info("job_succeeded", job_id=str(job_id), job_type=claimed.job_type)
 
 
-def build_settings(settings: Settings, handlers: Mapping[str, JobHandler]) -> SettingsDict[Context]:
-    """SAQ settings for a worker that runs `handlers`."""
+def build_settings(
+    settings: Settings,
+    handlers: Mapping[str, JobHandler],
+    renderers: Mapping[EmailTemplate, Renderer],
+) -> SettingsDict[Context]:
+    """SAQ settings for a worker that runs `handlers` and sends email with `renderers`."""
     deps = WorkerDeps(db=create_database(settings), settings=settings)
 
     async def run(ctx: Context, *, job_id: str, organisation_id: str) -> None:
@@ -104,7 +115,7 @@ def build_settings(settings: Settings, handlers: Mapping[str, JobHandler]) -> Se
             )
 
     async def send_email_outbox(ctx: Context) -> None:
-        await email.send_due(deps.db, deps.settings)
+        await email.send_due(deps.db, deps.settings, renderers)
 
     async def sweep(ctx: Context) -> None:
         await jobs.redispatch_stale(deps.db, ctx["worker"].queue)
@@ -128,4 +139,4 @@ def settings() -> SettingsDict[Context]:
     """Entry point for the `saq` command."""
     app_settings = get_settings()
     configure_logging(app_settings)
-    return build_settings(app_settings, HANDLERS)
+    return build_settings(app_settings, HANDLERS, EMAIL_RENDERERS)

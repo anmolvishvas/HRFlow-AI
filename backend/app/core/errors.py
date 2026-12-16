@@ -4,6 +4,7 @@ Domain code raises these exceptions; one set of handlers turns them into
 responses. Responses never contain stack traces or internal details.
 """
 
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
@@ -32,11 +33,42 @@ class AppError(Exception):
         """Extra response headers for this error."""
         return {}
 
+    @property
+    def errors(self) -> list[dict[str, str]] | None:
+        """Field errors for the `errors` member, if any."""
+        return None
+
 
 class Unauthenticated(AppError):
     """Missing, expired, invalid or revoked credentials. Never says which (API §2.7)."""
 
     status, type, title = 401, "unauthenticated", "Authentication required"
+
+
+@dataclass(frozen=True, slots=True)
+class FieldError:
+    """One invalid field: a stable `code` and a message written for end users (API §2.7)."""
+
+    field: str
+    code: str
+    message: str
+
+
+class ValidationError(AppError):
+    """A domain-rule failure on specific fields (422 `validation-error`)."""
+
+    status, type, title = 422, "validation-error", "Validation failed"
+
+    def __init__(self, *field_errors: FieldError) -> None:
+        super().__init__(f"{len(field_errors)} field(s) are invalid.")
+        self.field_errors = field_errors
+
+    @property
+    def errors(self) -> list[dict[str, str]]:
+        return [
+            {"field": error.field, "code": error.code, "message": error.message}
+            for error in self.field_errors
+        ]
 
 
 class NotFound(AppError):
@@ -114,6 +146,7 @@ async def _app_error(request: Request, exc: Exception) -> JSONResponse:
         type_=exc.type,
         title=exc.title,
         detail=exc.detail,
+        errors=exc.errors,
         headers=exc.headers,
     )
 

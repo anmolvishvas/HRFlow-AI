@@ -231,9 +231,9 @@ Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / 
 | `POST /auth/logout` | Revoke the refresh token family and clear the cookie | Cookie | 204, also when there is no valid session. Same CSRF checks as refresh. |
 | `GET /auth/invites/{token}` | Validate an invite token → `{email, organisation_name}` | Public | The token is hashed and compared; 404 if invalid or expired |
 | `POST /auth/invites/accept` | Set a password from an invite and activate the user | Public | FR-AUTH-04. Password policy is validated server-side. |
-| `POST /auth/password/forgot` | Send a reset email | Public | **Always 202**, whether or not the email exists (no account enumeration) |
-| `POST /auth/password/reset` | Set a new password with a reset token | Public | Bumps `token_version`: all sessions end |
-| `POST /auth/password/change` | Change password (current password required) | Any | Bumps `token_version` |
+| `POST /auth/password/forgot` | Send a reset email | Public | **Always 202** with an empty body, whether or not the email exists (no account enumeration). Only active users of active organisations get an email; the link is `{APP_BASE_URL}/reset-password#token=…` `[API-13]`. |
+| `POST /auth/password/reset` | Set a new password with a reset token `{token, new_password}` → 204 | Public | Bumps `token_version` and revokes every refresh token: all sessions end. An invalid, used or expired link is 422 with `errors[0]` `{field: "token", code: "invalid_or_expired"}` `[API-13]`. |
+| `POST /auth/password/change` | Change password `{current_password, new_password}` → 204 | Any | Bumps `token_version` and revokes every refresh token, so this session ends too. A wrong current password is 422 `{field: "current_password", code: "incorrect"}` and is audited. |
 | `GET /me` | Current user, organisation summary, roles, **effective permissions**, linked employee ID, privacy acknowledgement status | Any | The SPA uses permissions for display only; the server re-checks every call |
 | `GET /privacy-notice` | Current privacy notice and version | Any | FR-CMP-01 |
 | `POST /privacy-notice/acknowledge` | Record acknowledgement `{notice_version}` | Any | |
@@ -627,7 +627,7 @@ Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public).
 | Scope | Limit |
 |---|---|
 | `POST /auth/login` | 5 failures per email in 15 min → 15-minute lockout. 20 requests per IP per minute. |
-| `/auth/password/forgot`, `/auth/invites/*` | 5 per IP per 15 min; 3 per email per hour |
+| `/auth/password/forgot`, `/auth/password/reset`, `/auth/invites/*` | 5 per IP per 15 min (shared); 3 per email per hour where the request names an email `[API-13]` |
 | `/auth/refresh` | 30 per user per minute |
 | Default (authenticated) | 300 per user per minute |
 | Copilot messages | 20 per user per minute and 200 per user per day |
@@ -763,7 +763,7 @@ Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public).
 
 These are written in the same transaction as the action: `actor`, `source`, `action`, `entity`, `outcome`, and `changes` with sensitive values marked "changed".
 
-- **Auth and users:** login successes, failures and lockouts; refresh-token reuse; logout; role changes; deactivation and reactivation. A failure for an email with no account (or a Super Admin) has no organisation to audit under, so it is logged without the email instead `[API-10]`.
+- **Auth and users:** login successes, failures and lockouts; refresh-token reuse; logout; password reset requests, resets, changes and failed change attempts; role changes; deactivation and reactivation. A failure for an email with no account (or a Super Admin) has no organisation to audit under, so it is logged without the email instead `[API-10]`.
 - **Employees:** employee create, status change and exit; any `reveal`; sensitive field updates; change-request decisions.
 - **Pay and leave:** salary assignment create and reveal; statutory rule changes; payroll approve, lock, publish and register export; leave adjustments.
 - **Recruitment:** application stage changes; score overrides.
@@ -909,5 +909,6 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. Approved by the owner on 16 Dec 2026. |
 | API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. Approved by the owner on 16 Dec 2026. |
 | API-10 | Login response body and login-failure auditing (§5.1, §11.3) | Login and refresh return `{access_token, token_type: "bearer", expires_in}`. Login failures are audited for existing tenant users; failures for unknown emails are logged without the email. Approved by the owner on 16 Dec 2026. |
-| API-11 | Email retry schedule (§9.4) | §9.4 listed five waits (1, 5, 15, 60, 240 min) for at most 5 attempts, which only need four. Chosen: 5 attempts with waits of 1, 5, 15 and 60 min. **Pending the owner's approval.** |
-| API-12 | Email parameters after delivery (§9.4) | Invite and reset emails carry a token in their link, and the outbox stores parameters as plain JSON. The sender clears `template_params` once an email is sent or has finally failed. Encrypting them is left until field encryption exists. **Pending the owner's approval.** |
+| API-11 | Email retry schedule (§9.4) | §9.4 listed five waits (1, 5, 15, 60, 240 min) for at most 5 attempts, which only need four. Chosen: 5 attempts with waits of 1, 5, 15 and 60 min. Approved by the owner on 16 Dec 2026. |
+| API-12 | Email parameters after delivery (§9.4) | Invite and reset emails carry a token in their link, and the outbox stores parameters as plain JSON. The sender clears `template_params` once an email is sent or has finally failed. Encrypting them is left until field encryption exists. Approved by the owner on 16 Dec 2026. |
+| API-13 | Password recovery details (§5.1, §8) | (1) The reset link carries its token in the URL fragment (`/reset-password#token=…`), which browsers never send to a server, so it stays out of proxy logs and `Referer` headers; the SPA reads it and posts it. (2) `POST /auth/password/reset` shares the recovery per-IP limit, so tokens cannot be guessed at the default rate. (3) A bad link is a 422 on `token` with code `invalid_or_expired`, the same for unknown, used and expired links. **Pending the owner's approval.** |

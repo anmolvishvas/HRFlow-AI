@@ -351,12 +351,10 @@ async def test_the_worker_sends_on_a_nudge_and_every_30_seconds(
     settings: Settings,
     database: Database,
     org_id: uuid.UUID,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(email, "RENDERERS", RENDERERS)
     to_email = recipient()
     await queue(database, org_id, to_email)
-    config = build_settings(settings, {})
+    config = build_settings(settings, {}, RENDERERS)
     [cron] = [c for c in config["cron_jobs"] if c.function.__name__ == "send_email_outbox"]
     assert cron.cron == "* * * * * */30"
 

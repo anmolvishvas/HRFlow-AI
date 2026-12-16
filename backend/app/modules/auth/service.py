@@ -1,8 +1,11 @@
-"""Sign-in sessions: login, refresh and logout (ARCHITECTURE §7.1; API §5.1, §8).
+"""Sign-in sessions and passwords (ARCHITECTURE §7.1; API §5.1, §8).
 
-Every failure the caller can see is the same `Unauthenticated`, so responses
-never reveal whether an email exists, a password was wrong, a token was reused
-or an account is inactive.
+Login, refresh and logout: every failure the caller can see is the same
+`Unauthenticated`, so responses never reveal whether an email exists, a password
+was wrong, a token was reused or an account is inactive.
+
+Password recovery: a forgot request gets the same answer whether or not the
+email has an account (FR-AUTH-05). Reset and change end every session.
 """
 
 import ipaddress
@@ -12,23 +15,31 @@ from datetime import datetime
 
 import structlog
 from redis.asyncio import Redis
+from saq import Queue
 
-from app.core import audit, ratelimit
+from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor, AuditOutcome
-from app.core.auth import load_user_state
+from app.core.auth import Principal, evict_principal, load_user_state
 from app.core.config import Settings
 from app.core.db import Database
-from app.core.errors import Unauthenticated
+from app.core.email import EmailTemplate, RenderedEmail
+from app.core.errors import FieldError, Unauthenticated, ValidationError
 from app.core.security import (
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    PasswordIssue,
     hash_opaque_token,
+    hash_password,
     issue_access_token,
     new_opaque_token,
+    password_issue,
     verify_against_dummy,
     verify_password,
 )
 from app.core.tenancy import TenantContext
 from app.modules.auth import repository
 from app.modules.auth.repository import LoginCandidate, StoredRefreshToken
+from app.modules.auth.schemas import PasswordResetEmail
 
 _log = structlog.get_logger("auth")
 
@@ -38,6 +49,7 @@ class AuthDeps:
     db: Database
     redis: Redis
     settings: Settings
+    queue: Queue
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,3 +248,180 @@ async def logout(deps: AuthDeps, *, refresh_token: str | None, client: ClientInf
                 ip_address=client.audit_ip,
                 user_agent=client.user_agent,
             )
+
+
+# --- Passwords ------------------------------------------------------------------------
+
+RESET_PURPOSE = "password_reset"
+
+_POLICY_MESSAGES = {
+    PasswordIssue.TOO_SHORT: f"Use at least {MIN_PASSWORD_LENGTH} characters.",
+    PasswordIssue.TOO_LONG: f"Use at most {MAX_PASSWORD_LENGTH} characters.",
+    PasswordIssue.TOO_COMMON: "This password is too common. Choose another one.",
+}
+INVALID_LINK = FieldError(
+    "token", "invalid_or_expired", "This link is invalid or has expired. Ask for a new one."
+)
+WRONG_PASSWORD = FieldError("current_password", "incorrect", "Your current password is incorrect.")
+
+
+def _check_new_password(password: str) -> None:
+    issue = password_issue(password)
+    if issue is not None:
+        raise ValidationError(FieldError("new_password", issue.value, _POLICY_MESSAGES[issue]))
+
+
+def reset_url(settings: Settings, token: str) -> str:
+    # API-13: the token travels in the fragment, which browsers never send to a
+    # server, so it stays out of proxy logs and Referer headers.
+    return f"{str(settings.app_base_url).rstrip('/')}/reset-password#token={token}"
+
+
+def render_password_reset(params: dict[str, object]) -> RenderedEmail:
+    """The `password_reset` email (FR-AUTH-05). Raises ValueError for bad params."""
+    data = PasswordResetEmail.model_validate(params)
+    return RenderedEmail(
+        subject="Reset your HRFlow AI password",
+        text=(
+            "We received a request to reset your HRFlow AI password.\n\n"
+            f"Set a new password here:\n{data.reset_url}\n\n"
+            f"The link works once and expires in {data.expires_in_minutes} minutes.\n\n"
+            "If you did not ask for this, ignore this email; your password stays the same."
+        ),
+    )
+
+
+async def forgot_password(
+    deps: AuthDeps, *, email_address: str, client: ClientInfo, now: datetime
+) -> None:
+    """Email a reset link if the address belongs to an active user (FR-AUTH-05).
+
+    The caller always gets the same answer. Super Admins recover through the
+    platform module.
+    """
+    await ratelimit.hit(deps.redis, ratelimit.RECOVERY_PER_IP, client.ip)
+    await ratelimit.hit(deps.redis, ratelimit.RECOVERY_PER_EMAIL, email_address)
+
+    async with deps.db.pre_tenant_transaction() as session:
+        user = await repository.user_by_email(session, email_address)
+    if user is None or user.organisation_id is None:
+        return
+    context = TenantContext(user.organisation_id, user.id)
+    state = await load_user_state(deps.db, context)
+    if state is None or state.status != "active" or state.organisation_status != "active":
+        return
+
+    token = new_opaque_token()
+    ttl = deps.settings.reset_token_ttl
+    async with deps.db.transaction(context) as session:
+        # The stored address, not the typed one: the lookup ignores case.
+        to_email = await repository.email_of(session, user.id)
+        if to_email is None:
+            return
+        await repository.issue_user_token(
+            session,
+            user_id=user.id,
+            purpose=RESET_PURPOSE,
+            token_hash=hash_opaque_token(token),
+            expires_at=now + ttl,
+            created_by=None,
+        )
+        await email.queue_email(
+            session,
+            context,
+            to_email=to_email,
+            template=EmailTemplate.PASSWORD_RESET,
+            params=PasswordResetEmail(
+                reset_url=reset_url(deps.settings, token),
+                expires_in_minutes=int(ttl.total_seconds() // 60),
+            ),
+        )
+        await audit.record(
+            session,
+            actor=AuditActor(user_id=None),
+            action="auth.password.reset_requested",
+            entity_type="user",
+            entity_id=user.id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
+    await email.nudge_sender(deps.queue)
+
+
+async def reset_password(
+    deps: AuthDeps, *, token: str, new_password: str, client: ClientInfo
+) -> None:
+    """Set a new password with a reset link; every session ends (FR-AUTH-05)."""
+    await ratelimit.hit(deps.redis, ratelimit.RECOVERY_PER_IP, client.ip)
+    _check_new_password(new_password)
+    token_hash = hash_opaque_token(token)
+    async with deps.db.pre_tenant_transaction() as session:
+        found = await repository.user_token(session, token_hash, RESET_PURPOSE)
+    if found is None:
+        raise ValidationError(INVALID_LINK)
+
+    context = TenantContext(found.organisation_id, found.user_id)
+    password_hash = hash_password(new_password)
+    async with deps.db.transaction(context) as session:
+        # Used and changed in one transaction: a concurrent reset with the same
+        # link finds it used, and a failure leaves the link usable.
+        if not await repository.consume_user_token(session, token_hash, RESET_PURPOSE):
+            raise ValidationError(INVALID_LINK)
+        if not await repository.set_password(session, found.user_id, password_hash):
+            raise ValidationError(INVALID_LINK)
+        await repository.revoke_user_refresh_tokens(session, found.user_id)
+        await audit.record(
+            session,
+            actor=AuditActor(user_id=found.user_id),
+            action="auth.password.reset",
+            entity_type="user",
+            entity_id=found.user_id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
+    await evict_principal(deps.redis, context)
+
+
+async def change_password(
+    deps: AuthDeps,
+    principal: Principal,
+    *,
+    current_password: str,
+    new_password: str,
+    client: ClientInfo,
+) -> None:
+    """Change the caller's password; every session ends, this one included."""
+    _check_new_password(new_password)
+    context = principal.tenant_context
+    actor = AuditActor(user_id=principal.user_id, roles=tuple(sorted(principal.roles)))
+    async with deps.db.transaction(context) as session:
+        stored = await repository.password_hash_of(session, principal.user_id)
+    if stored is None or not verify_password(stored, current_password):
+        async with deps.db.transaction(context) as session:
+            await audit.record(
+                session,
+                actor=actor,
+                action="auth.password.change",
+                entity_type="user",
+                entity_id=principal.user_id,
+                outcome=AuditOutcome.FAILED,
+                ip_address=client.audit_ip,
+                user_agent=client.user_agent,
+            )
+        raise ValidationError(WRONG_PASSWORD)
+
+    password_hash = hash_password(new_password)
+    async with deps.db.transaction(context) as session:
+        if not await repository.set_password(session, principal.user_id, password_hash):
+            raise Unauthenticated
+        await repository.revoke_user_refresh_tokens(session, principal.user_id)
+        await audit.record(
+            session,
+            actor=actor,
+            action="auth.password.change",
+            entity_type="user",
+            entity_id=principal.user_id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
+    await evict_principal(deps.redis, context)
