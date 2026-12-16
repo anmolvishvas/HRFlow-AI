@@ -130,11 +130,14 @@ No monorepo tool (Nx, Turborepo) is used. Two independent package managers (`uv`
 
 ```
 HRFlow-AI/
-├── PRD.md · DESIGN.md · ARCHITECTURE.md · README.md
+├── PRD.md · DESIGN.md · ARCHITECTURE.md · DATABASE.md · API.md
+├── AGENTS.md · IMPLEMENTATION_PLAN.md · STATUS.md · README.md
 ├── Makefile                      # dev up/down, test, lint, migrate, seed, eval
 ├── .env.example                  # every variable, no secrets (§11)
 ├── .github/
-│   └── workflows/                # ci.yml (lint, type, test, build), deploy.yml (manual)
+│   ├── workflows/                # ci.yml (lint, type, test, build), deploy.yml (manual)
+│   ├── pull_request_template.md
+│   └── CODEOWNERS
 ├── docs/
 │   ├── adr/                      # short Architecture Decision Records (one per A-xx decision)
 │   ├── api/                      # exported OpenAPI snapshot per release
@@ -147,13 +150,14 @@ HRFlow-AI/
 │   │   └── compose.prod.yml      # Caddy, resource limits, no exposed DB ports
 │   ├── caddy/Caddyfile
 │   ├── postgres/init/            # role creation (owner vs app role), extensions
-│   └── scripts/                  # backup.sh, restore.sh, deploy.sh
+│   └── scripts/                  # check-public-env.sh, backup.sh, restore.sh, deploy.sh
 ├── backend/
 │   ├── pyproject.toml · uv.lock · Dockerfile
 │   ├── alembic.ini
 │   ├── migrations/               # Alembic versions (incl. RLS policies, grants)
 │   ├── app/
 │   │   ├── main.py               # FastAPI app factory: middleware, routers, handlers
+│   │   ├── asgi.py               # ASGI entry point (uvicorn app.asgi:app) [SF-04]
 │   │   ├── worker.py             # arq WorkerSettings: job + cron registry
 │   │   ├── core/                 # cross-cutting, no business logic
 │   │   │   ├── config.py         # pydantic-settings
@@ -168,7 +172,10 @@ HRFlow-AI/
 │   │   │   ├── storage.py        # object storage interface
 │   │   │   ├── email.py          # outbox writer + SMTP sender
 │   │   │   ├── ratelimit.py
-│   │   │   └── logging.py
+│   │   │   ├── logging.py
+│   │   │   ├── redis.py          # Redis client factory [SF-04]
+│   │   │   ├── health.py         # /health/live and /health/ready [SF-04]
+│   │   │   └── routing.py        # API_PREFIX shared by all routers [SF-04]
 │   │   ├── modules/              # one package per business module (see §4)
 │   │   │   ├── auth/ · organisation/ · employees/ · attendance/ · leave/
 │   │   │   ├── recruitment/ · payroll/ · performance/ · projects/ · learning/
@@ -210,7 +217,7 @@ HRFlow-AI/
 │       ├── composables/          # usePermission, useStream (SSE), useJobStatus …
 │       ├── lib/                  # formatters (money, date, masking), status-tone map
 │       └── styles/               # Tailwind theme tokens
-│   └── tests/ (unit) · e2e/ (Playwright)
+│   └── e2e/ (Playwright)         # unit specs colocated as src/**/*.spec.ts [SF-07, awaiting approval]
 └── ml/                           # OFFLINE training only — not deployed
     ├── pyproject.toml            # separate deps (pandas, notebooks)
     ├── data/                     # synthetic dataset generator (no real data)
@@ -976,3 +983,5 @@ All decisions below were **approved as recommended** by the owner on 16 Dec 2026
 | A-11 | Citation mechanism | ✅ Own `[n]` marker scheme + server-side validation, provider-neutral, rather than provider-native citation features |
 | A-12 | DB driver | ✅ psycopg 3 for both SQLAlchemy and the LangGraph checkpointer |
 | A-13 | Python and frontend tooling | ✅ uv + ruff + mypy; pnpm + ESLint + vue-tsc |
+
+Scaffold-level decisions taken while building Phase 1 (SF-01 to SF-07) are recorded in IMPLEMENTATION_PLAN §6.1.
