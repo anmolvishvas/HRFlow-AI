@@ -889,7 +889,7 @@ Every tenant-owned entity carries `id` (UUID), `organisation_id`, `created_at`, 
 | D-14 | Decision brief gives no recommendation | Confirm: facts and policy only. |
 | D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): arq behind an `enqueue()` wrapper, with SAQ as the fallback. Not Celery. |
 | D-16 | Monthly LLM budget cap | Please state an amount. |
-| D-17 | Vue component library | A headless or accessible primitives library plus Tailwind. |
+| D-17 | Vue component library | ✅ **Decided** (DESIGN D-D5, 16 Dec 2026): Reka UI primitives plus TanStack Table, styled with Tailwind. |
 | D-18 | Email provider | Any transactional provider with a free tier; Mailpit for development. |
 | D-19 | Cloud host | A single VM with Docker Compose plus a managed or self-hosted Postgres with backups. |
 | D-20 | Default LLM per feature | Decide after a small comparison on our own evaluation sets (quality, latency, cost). Record the result in the report. |
