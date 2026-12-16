@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (documents moved to docs/, SF-08).
+> **Last updated:** 16 Dec 2026 (Phase 2, part 1: database roles, migrations, organisations RLS).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -268,12 +268,12 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | Item | Status | Notes |
 |---|---|---|
-| Repository layout (ARCHITECTURE §3) | Partial | `backend/`, `frontend/`, `infra/compose`, `infra/scripts`, `.github/` and `docs/` (project documents, adr, api, evals, model-cards) exist; ADRs A-01 to A-13 recorded. `ml/`, `infra/caddy`, `infra/postgres`, `backend/migrations` and module packages are added by the phases that use them. |
+| Repository layout (ARCHITECTURE §3) | Partial | `backend/`, `frontend/`, `infra/compose`, `infra/scripts`, `.github/` and `docs/` (project documents, adr, api, evals, model-cards) exist; ADRs A-01 to A-13 recorded. `infra/postgres/init` and `backend/migrations` exist. `ml/`, `infra/caddy` and module packages are added by the phases that use them. |
 | Backend foundation (config, logging, errors, DB engine, Redis, health) | Partial | Typed settings, structured logs with request IDs, problem+json errors, `/health/live` and `/health/ready` with tests. Tenant context, auth, permissions, audit, jobs, storage and email are later phases. |
 | Frontend foundation (tokens, routing, shared components) | Partial | DESIGN §2 tokens as Tailwind theme, self-hosted Inter, AppShell, base routes (home, not found), HfButton, HfBadge, PageHeader, formatters, masking, status-tone map, API client. Generated OpenAPI types, TanStack Query, Pinia and Reka UI arrive with the first features. |
-| Docker Compose (dev and prod) | Partial | Dev stack: Postgres 17 + pgvector, Redis, API, web (`make dev`). MinIO, Mailpit, worker and the prod file arrive with the phases that use them. |
-| CI (lint, types, tests, isolation, E2E, audits) | Partial | On every PR: ruff, mypy strict, pytest (real Postgres and Redis), ESLint, Prettier, vue-tsc, Vitest, build, backend image build, public-env check, Compose validation, pip-audit, pnpm audit (high). Isolation suite and E2E are later phases. Branch protection: owner to enable (README). |
-| Database migrations, RLS, roles | Proposed | |
+| Docker Compose (dev and prod) | Partial | Dev stack: Postgres 17 + pgvector (roles created on init), Redis, migrate job, API, web (`make dev`). MinIO, Mailpit, worker and the prod file arrive with the phases that use them. |
+| CI (lint, types, tests, isolation, E2E, audits) | Partial | On every PR: ruff, mypy strict, pytest (real Postgres and Redis), ESLint, Prettier, vue-tsc, Vitest, build, backend image build, public-env check, Compose validation, pip-audit, pnpm audit (high). Migrations are applied, reversed and re-applied; the isolation suite (RLS coverage of every table, organisations isolation) runs with pytest. E2E is a later phase. Branch protection: owner to enable (README). |
+| Database migrations, RLS, roles | Partial | Roles `hrflow_owner`, `hrflow_app`, `hrflow_platform` (no BYPASSRLS); Alembic as owner; `app_current_org()`, `app_current_user()`, `set_updated_at()`; `organisations` with forced RLS and its DATABASE §8.3 policies; registry test fails on any table without RLS. Tests: `tests/isolation/`, `tests/integration/test_migrations.py`. Tenant-context transactions in the app, remaining Phase 2 tables and the audit writer are pending. |
 | Synthetic seed data (3 tenants) | Proposed | |
 | Deployment (VM, Caddy, GHCR) | Proposed | |
 | Backups and restore test | Proposed | |

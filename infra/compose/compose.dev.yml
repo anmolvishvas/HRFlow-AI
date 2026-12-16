@@ -8,6 +8,20 @@ services:
     ports:
       - "127.0.0.1:6379:6379"
 
+  # One-off job: applies migrations as the owner role, then exits (ARCHITECTURE §17.2).
+  migrate:
+    build:
+      context: ../../backend
+      target: dev
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_MIGRATION_URL: postgresql+psycopg://hrflow_owner:${DB_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    volumes:
+      - ../../backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ../../backend
@@ -17,15 +31,15 @@ services:
       APP_ENV: ${APP_ENV:-local}
       APP_BASE_URL: ${APP_BASE_URL:-http://localhost:5173}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      DATABASE_URL: postgresql+psycopg://hrflow_app:${DB_APP_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     volumes:
       - ../../backend:/app
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
 

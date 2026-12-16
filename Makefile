@@ -6,7 +6,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose/compose.yml -f infra/
 BACKEND := cd backend && uv run --env-file ../.env
 FRONTEND := cd frontend && pnpm
 
-.PHONY: help env dev up down logs services install lint format type test check \
+.PHONY: help env dev up down logs services migrate db-reset install lint format type test check \
         backend-lint backend-format backend-type backend-test \
         frontend-lint frontend-format frontend-type frontend-test frontend-build
 
@@ -31,6 +31,13 @@ logs: ## Follow logs of the dev stack
 services: env ## Start only Postgres and Redis (for running tests on the host)
 	$(COMPOSE) up --detach --wait postgres redis
 
+migrate: env ## Apply database migrations (owner role)
+	$(COMPOSE) run --rm --build migrate
+
+db-reset: ## Delete the local database volume (all local data); `make dev` recreates it
+	$(COMPOSE) down
+	docker volume rm --force hrflow_postgres-data
+
 install: ## Install backend and frontend dependencies on the host
 	cd backend && uv sync
 	$(FRONTEND) install --frozen-lockfile
@@ -38,7 +45,7 @@ install: ## Install backend and frontend dependencies on the host
 lint: backend-lint frontend-lint ## Lint backend and frontend
 format: backend-format frontend-format ## Format backend and frontend
 type: backend-type frontend-type ## Type-check backend and frontend
-test: backend-test frontend-test ## Run all tests (needs `make services`)
+test: backend-test frontend-test ## Run all tests (needs `make services`; uses the <db>_test database)
 check: lint type test ## Everything CI runs
 
 backend-lint:
@@ -48,7 +55,7 @@ backend-format:
 	$(BACKEND) ruff format .
 	$(BACKEND) ruff check --fix .
 backend-type:
-	$(BACKEND) mypy app tests
+	$(BACKEND) mypy app tests migrations
 backend-test:
 	$(BACKEND) pytest
 
