@@ -15,7 +15,7 @@ from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from tests.isolation.factories import FACTORIES, make_file, make_user
-from tests.isolation.registry import TENANT_TABLES
+from tests.isolation.registry import APPEND_ONLY_TABLES, TENANT_TABLES
 
 pytestmark = pytest.mark.usefixtures("clean_database")
 
@@ -83,6 +83,9 @@ class TestTenantTable:
         ):
             FACTORIES[table](connection, tenants.org_b)
 
+
+@pytest.mark.parametrize("table", sorted(TENANT_TABLES - APPEND_ONLY_TABLES))
+class TestMutableTenantTable:
     def test_cannot_update_or_delete_another_organisations_rows(
         self, table: str, tenants: TwoTenants, app_engine: Engine
     ) -> None:
@@ -110,6 +113,21 @@ class TestTenantTable:
             connection.execute(
                 text(f"UPDATE {table} SET organisation_id = :org_b"), {"org_b": tenants.org_b}
             )
+
+
+@pytest.mark.parametrize("table", sorted(APPEND_ONLY_TABLES))
+@pytest.mark.parametrize(
+    "statement", ["UPDATE {table} SET organisation_id = organisation_id", "DELETE FROM {table}"]
+)
+def test_append_only_table_rejects_update_and_delete(
+    table: str, statement: str, tenants: TwoTenants, app_engine: Engine
+) -> None:
+    # FR-AUD-03: even the organisation's own rows cannot be changed or removed.
+    with (
+        pytest.raises(DBAPIError, match="permission denied"),
+        tenant(app_engine, tenants.org_a) as connection,
+    ):
+        connection.execute(text(statement.format(table=table)))
 
 
 def _user_in(app_engine: Engine, org_id: uuid.UUID) -> uuid.UUID:

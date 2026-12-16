@@ -59,9 +59,34 @@ def make_organisation_settings(connection: Connection, org_id: uuid.UUID) -> uui
     return org_id
 
 
+def make_audit_log(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    connection.execute(
+        text("""
+            INSERT INTO audit_logs (organisation_id, actor_roles, source, action,
+                                    entity_type, outcome)
+            VALUES (:org_id, '{}', 'system', 'test.isolation', 'test', 'success')
+        """),
+        {"org_id": org_id},
+    )
+    return org_id
+
+
+def make_background_job(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    job_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO background_jobs (organisation_id, job_type, idempotency_key)
+            VALUES (:org_id, 'test_job', :key) RETURNING id
+        """),
+        {"org_id": org_id, "key": f"test-{uuid.uuid4()}"},
+    ).scalar_one()
+    return job_id
+
+
 FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "users": make_user,
     "user_roles": make_user_role,
     "files": make_file,
     "organisation_settings": make_organisation_settings,
+    "audit_logs": make_audit_log,
+    "background_jobs": make_background_job,
 }

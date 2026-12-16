@@ -3,7 +3,12 @@
 import pytest
 from sqlalchemy import Engine, text
 
-from tests.isolation.registry import NO_RLS_TABLES, SPECIAL_POLICY_TABLES, TENANT_TABLES
+from tests.isolation.registry import (
+    APPEND_ONLY_TABLES,
+    NO_RLS_TABLES,
+    SPECIAL_POLICY_TABLES,
+    TENANT_TABLES,
+)
 
 
 @pytest.fixture
@@ -74,3 +79,23 @@ def test_runtime_roles_cannot_bypass_rls(owner_engine: Engine) -> None:
         ).all()
     assert {row[0] for row in rows} == {"hrflow_owner", "hrflow_app", "hrflow_platform"}
     assert all(not row[1] and not row[2] for row in rows)
+
+
+def test_app_role_grants_match_the_registry(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT table_name, array_agg(privilege_type::text)
+                FROM information_schema.role_table_grants
+                WHERE grantee = 'hrflow_app' AND table_schema = 'public'
+                GROUP BY table_name
+            """)
+        ).all()
+    grants = {row[0]: set(row[1]) for row in rows}
+    for name in TENANT_TABLES:
+        expected = (
+            {"SELECT", "INSERT"}
+            if name in APPEND_ONLY_TABLES
+            else {"SELECT", "INSERT", "UPDATE", "DELETE"}
+        )
+        assert grants.get(name) == expected, f"{name}: hrflow_app has {grants.get(name)}"
