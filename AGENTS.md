@@ -1,6 +1,6 @@
 # AGENTS.md — Rules for coding agents working on HRFlow AI
 
-> **Status:** v0.1 (16 Dec 2026). Applies to every AI coding agent and every human contributor.
+> **Status:** v0.2 (16 Dec 2026). All decisions in §17 (AG-01 to AG-04) approved as recommended. Applies to every AI coding agent and every human contributor.
 > **Sources of truth, in this order:**
 > 1. `PRD.md` — what to build.
 > 2. `ARCHITECTURE.md` — how it is structured.
@@ -177,7 +177,7 @@ Do not disable a rule inline without a comment saying why. Never disable one pro
 ### 6.1 Python
 
 - **Type hints on every function signature**, including return types, and on class attributes.
-- **mypy `--strict`** for `backend/app/` `[DECISION AG-01]`. ARCHITECTURE §16 required strict only for `core` and engines, but it is cheaper to start strict on a greenfield codebase than to tighten later. Exemptions are per-module in `pyproject.toml`, each with a comment and a `STATUS.md` note.
+- **mypy `--strict`** for `backend/app/` `[AG-01]`. ARCHITECTURE §16 required strict only for `core` and engines, but it is cheaper to start strict on a greenfield codebase than to tighten later. Exemptions are per-module in `pyproject.toml`, each with a comment and a `STATUS.md` note.
 - No bare `Any` in new code. Untyped third-party libraries get a narrow typed wrapper at the boundary.
 - **Pydantic v2 models** for every API request and response, every LLM structured output, every `jsonb` column shape named in DATABASE.md, and every job payload.
 - **Money:** `decimal.Decimal` only, never `float`. **Dates:** `datetime.date` for calendar dates and timezone-aware `datetime` for timestamps. Naive datetimes are a bug.
@@ -505,11 +505,13 @@ These are defined in the root `Makefile`; use them rather than ad-hoc invocation
 
 ---
 
-## 17. Decisions needing the owner's approval
+## 17. Decisions
 
-| ID | Decision | Recommendation |
+All approved as recommended by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
 | AG-01 | mypy strictness | `--strict` for all of `backend/app/` from the start (ARCHITECTURE §16 required it only for `core` and engines), with documented per-module exemptions |
 | AG-02 | PR size target | About 400 changed lines, excluding lockfiles and generated files. Larger work is split into a sequence of PRs. |
-| AG-03 | Repository files that AGENTS.md depends on | Create `.github/pull_request_template.md`, `STATUS.md` (all modules `Proposed`) and a minimal `README.md` in the next PR. None exist yet. |
-| AG-04 | Branch protection on `main` | Require a PR and passing CI before merge (GitHub setting, done by the owner) once CI exists |
+| AG-03 | Repository files that AGENTS.md depends on | `.github/pull_request_template.md` added by the owner (PR #11). `STATUS.md` (every requirement `Proposed`) and a minimal `README.md` follow in a separate PR. |
+| AG-04 | Branch protection on `main` | Require a PR and passing CI before merge (GitHub setting, done by the owner) once CI exists. Until then, "never commit to `main`" is enforced by this document. |
