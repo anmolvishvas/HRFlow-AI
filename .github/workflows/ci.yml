@@ -24,12 +24,12 @@ jobs:
       postgres:
         image: pgvector/pgvector:pg17
         env:
-          POSTGRES_USER: hrflow
+          POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-only-password
-          POSTGRES_DB: hrflow
+          POSTGRES_DB: hrflow_test
         ports: ["5432:5432"]
         options: >-
-          --health-cmd "pg_isready -U hrflow -d hrflow"
+          --health-cmd "pg_isready -U postgres -d hrflow_test"
           --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
         image: redis:7-alpine
@@ -40,17 +40,32 @@ jobs:
     env:
       APP_ENV: test
       APP_BASE_URL: http://localhost:5173
-      DATABASE_URL: postgresql+psycopg://hrflow:ci-only-password@localhost:5432/hrflow
+      DATABASE_URL: postgresql+psycopg://hrflow_app:ci-app@localhost:5432/hrflow_test
+      DATABASE_MIGRATION_URL: postgresql+psycopg://hrflow_owner:ci-owner@localhost:5432/hrflow_test
+      DATABASE_PLATFORM_URL: postgresql+psycopg://hrflow_platform:ci-platform@localhost:5432/hrflow_test
       REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
+      - name: Create database roles (same script as local Docker)
+        working-directory: .
+        env:
+          PGHOST: localhost
+          PGPASSWORD: ci-only-password
+          POSTGRES_USER: postgres
+          POSTGRES_DB: hrflow_test
+          DB_OWNER_PASSWORD: ci-owner
+          DB_APP_PASSWORD: ci-app
+          DB_PLATFORM_PASSWORD: ci-platform
+        run: infra/postgres/init/01-roles-and-databases.sh
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
       - run: uv sync --frozen
+      - name: Migrations upgrade, downgrade and upgrade again
+        run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
       - run: uv run ruff check .
       - run: uv run ruff format --check .
-      - run: uv run mypy app tests
+      - run: uv run mypy app tests migrations
       - run: uv run pytest
 
   frontend:
