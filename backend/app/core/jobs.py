@@ -6,8 +6,8 @@ A service that starts background work:
    committed together with the change that needs it. A repeated idempotency key
    returns the existing job instead of a new one (API §2.4);
 2. calls `dispatch` after the commit, which puts the job's IDs on the SAQ queue.
-   If Redis is unavailable the row stays `queued`; a periodic sweep re-dispatches
-   such rows (API §13, a later part of Phase 3).
+   If Redis is unavailable the row stays `queued`; the worker's sweep
+   (`redispatch_stale`, every minute) dispatches such rows again (API §13).
 
 The worker (`app/worker.py`) claims the row, runs the handler registered for the
 job type and records the outcome here. Queue payloads hold IDs only, never
@@ -18,7 +18,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Annotated
 
@@ -60,6 +60,13 @@ QUEUE_SOCKET_TIMEOUT_S = 10.0
 
 # Shown to users instead of an exception's text, which may hold data (API §2.5).
 UNEXPECTED_ERROR = "The job failed unexpectedly."
+
+# API §13: the sweep re-dispatches rows still `queued` after STALE_AFTER. A row that
+# is in fact waiting on the queue is not run twice: SAQ ignores a dispatch whose job
+# ID is already queued, scheduled or running.
+STALE_AFTER = timedelta(minutes=2)
+SWEEP_BATCH = 500
+SWEEP_CRON = "* * * * *"
 
 _log = structlog.get_logger("jobs")
 
@@ -175,6 +182,26 @@ async def dispatch(queue: Queue, job: QueuedJob) -> None:
         )
     except (RedisError, OSError) as exc:
         _log.warning("job_dispatch_failed", job_id=str(job.id), exc_type=type(exc).__name__)
+
+
+# DB-11: the only cross-tenant read of jobs; it returns IDs only (DATABASE §8.5).
+_STALE = text("SELECT id, organisation_id FROM jobs_stale_queued(:older_than, :limit)")
+
+
+async def redispatch_stale(db: Database, queue: Queue) -> int:
+    """Dispatch again every tenant job left `queued` for longer than STALE_AFTER.
+
+    Runs for no tenant: the definer function `jobs_stale_queued` lists the rows
+    across organisations. Returns how many were dispatched.
+    """
+    async with db.pre_tenant_transaction() as session:
+        params = {"older_than": STALE_AFTER, "limit": SWEEP_BATCH}
+        rows = (await session.execute(_STALE, params)).all()
+    for row in rows:
+        await dispatch(queue, QueuedJob(row.id, row.organisation_id, JobStatus.QUEUED))
+    if rows:
+        _log.info("jobs_redispatched", count=len(rows))
+    return len(rows)
 
 
 # A job already finished is not claimed again, so a duplicate delivery is a no-op.

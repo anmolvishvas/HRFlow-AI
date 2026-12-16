@@ -32,7 +32,7 @@ SPECIAL_POLICY_TABLES: dict[str, frozenset[str]] = {
 NO_APP_ACCESS_TABLES: frozenset[str] = frozenset({"refresh_tokens", "user_tokens"})
 
 # The only SECURITY DEFINER functions allowed (DATABASE §8.5). Each runs as the owner,
-# which reaches the tables above through an `auth_definer` policy for that role only.
+# which reaches its tables through an owner-only policy (OWNER_POLICIES).
 AUTH_FUNCTIONS: frozenset[str] = frozenset(
     {
         "auth_user_by_email",
@@ -46,6 +46,15 @@ AUTH_FUNCTIONS: frozenset[str] = frozenset(
         "auth_consume_user_token",
     }
 )
+# DB-11: the worker's sweep lists stranded queued jobs across organisations.
+JOB_FUNCTIONS: frozenset[str] = frozenset({"jobs_stale_queued"})
+DEFINER_FUNCTIONS: frozenset[str] = AUTH_FUNCTIONS | JOB_FUNCTIONS
+
+# Owner-only policies the definer functions rely on: name -> (tables, command).
+OWNER_POLICIES: dict[str, tuple[frozenset[str], str]] = {
+    "auth_definer": (frozenset({"users", "refresh_tokens", "user_tokens"}), "ALL"),
+    "jobs_definer": (frozenset({"background_jobs"}), "SELECT"),
+}
 
 # Tables deliberately without RLS (DATABASE §8.3), each with its reason.
 NO_RLS_TABLES: dict[str, str] = {
