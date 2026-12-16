@@ -94,6 +94,17 @@ def make_privacy_acknowledgement(connection: Connection, org_id: uuid.UUID) -> u
     return ack_id
 
 
+def make_email_outbox(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    outbox_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO email_outbox (organisation_id, to_email, template, template_params)
+            VALUES (:org_id, :to_email, 'welcome', '{}') RETURNING id
+        """),
+        {"org_id": org_id, "to_email": f"user-{uuid.uuid4().hex[:12]}@example.test"},
+    ).scalar_one()
+    return outbox_id
+
+
 FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "users": make_user,
     "user_roles": make_user_role,
@@ -102,4 +113,5 @@ FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "audit_logs": make_audit_log,
     "background_jobs": make_background_job,
     "privacy_acknowledgements": make_privacy_acknowledgement,
+    "email_outbox": make_email_outbox,
 }
