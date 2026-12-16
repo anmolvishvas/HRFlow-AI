@@ -39,4 +39,8 @@ Commands run and results:
 
 ## Screenshots
 <!-- Required for UI changes. -->
-## Before merging- [ ] I reviewed the full diff myself- [ ] CI passes- [ ] One concern only, no unrelated change
+## Before merging
+
+- [ ] I reviewed the full diff myself
+- [ ] CI passes
+- [ ] One concern only, no unrelated change

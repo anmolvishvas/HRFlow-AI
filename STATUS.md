@@ -1,0 +1,286 @@
+# HRFlow AI — Implementation Status (STATUS.md)
+
+> **Last updated:** 16 Dec 2026 (initial version, before any code).
+> **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
+
+## Labels
+
+| Label | Meaning |
+|---|---|
+| **Implemented** | Merged on `main`; permission and cross-tenant tests pass; required UI works end to end against real services; docs updated |
+| **Partial** | Some of the above exists. The Notes column says exactly what is missing. |
+| **Proposed** | Designed in the docs, no merged code |
+| **Out of scope** | Excluded by the PRD |
+
+## Summary
+
+| Area | State |
+|---|---|
+| Product and design documents | PRD, DESIGN, ARCHITECTURE, DATABASE, API and AGENTS docs merged and approved, except PRD D-03 and D-16 (open) |
+| Application code | **None yet.** No backend, frontend, migrations, CI or deployment exist. |
+| Functional requirements | 144 listed below: all `Proposed` or `Out of scope` |
+| Tests, evals, measurements | None run yet |
+
+## Functional requirements
+
+Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PRD priority.
+
+
+### Module 1 — Authentication & Access
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-AUTH-01 | Email + password login | MUST | Proposed | — | |
+| FR-AUTH-02 | JWT access token (short-lived, ~15 min) plus a rotating refresh token (~7 days) in an httpOnly, Secure, Sam… | MUST | Proposed | — | |
+| FR-AUTH-03 | Logout revokes the refresh token server-side | MUST | Proposed | — | |
+| FR-AUTH-04 | Invitation flow: a single-use, expiring (72 h) tokenised link sent by email; the user sets a password on fi… | MUST | Proposed | — | |
+| FR-AUTH-05 | Password reset via a single-use, expiring (30 min) link | MUST | Proposed | — | |
+| FR-AUTH-06 | RBAC: permission strings mapped to roles, with data scope (own/team/org/platform) enforced in a server-side… | MUST | Proposed | — | |
+| FR-AUTH-07 | Tenant context comes from the authenticated token, never from client-supplied IDs | MUST | Proposed | — | |
+| FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Proposed | — | |
+| FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Proposed | — | |
+| FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Proposed | — | |
+| FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Proposed | — | |
+| FR-AUTH-12 | TOTP-based two-factor authentication, optional per user and enforceable per role | COULD | Proposed | — | |
+| FR-AUTH-13 | SSO (Google or Microsoft) | Out of scope | Out of scope | — | |
+
+### Module 2 — Employee & Organisation
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-EMP-01 | Organisation settings: name, logo, time zone, financial year start, working days, default currency (INR) | MUST | Proposed | — | |
+| FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Proposed | — | |
+| FR-EMP-03 | Employee record with these field groups: identity (code, name, work email), job (department, designation, l… | MUST | Proposed | — | |
+| FR-EMP-04 | Employee lifecycle status: `onboarding → active → notice → exited` | MUST | Proposed | — | |
+| FR-EMP-05 | Reporting line with cycle prevention (an employee cannot report to themselves or to a descendant) | MUST | Proposed | — | |
+| FR-EMP-06 | Field-level access: sensitive fields (statutory, bank, salary, DOB, address) visible only to HR Manager and… | MUST | Proposed | — | |
+| FR-EMP-07 | Employee self-service edits: contact and emergency details apply directly | SHOULD | Proposed | — | |
+| FR-EMP-08 | Directory with search and filters (name, department, location), showing non-sensitive fields only | MUST | Proposed | — | |
+| FR-EMP-09 | Org chart view built from reporting lines | SHOULD | Proposed | — | |
+| FR-EMP-10 | Employee documents: upload and view (offer letter, ID proof), with per-document visibility (HR-only, or HR… | SHOULD | Proposed | — | |
+| FR-EMP-11 | Bulk import of employees via CSV with per-row validation errors (dry-run preview, then commit) | SHOULD | Proposed | — | |
+| FR-EMP-12 | Audit: every create, update or exit of an employee record, recording which fields changed (old and new valu… | MUST | Proposed | — | |
+
+### Module 3 — Attendance & Leave
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-ATT-01 | Web check-in and check-out (server timestamp; organisation time zone) | MUST | Proposed | — | |
+| FR-ATT-02 | Daily attendance status computed deterministically: present / absent / half-day / on-leave / holiday / week… | MUST | Proposed | — | |
+| FR-ATT-03 | Regularisation request (date, corrected times, reason) → manager approval → status recomputed | MUST | Proposed | — | |
+| FR-ATT-04 | Monthly attendance summary per employee (payable days, loss-of-pay days), locked once a payroll run is appr… | MUST | Proposed | — | |
+| FR-ATT-05 | Holiday calendar per organisation (optionally per location) | MUST | Proposed | — | |
+| FR-LV-01 | Leave types configurable per organisation: name, code, paid/unpaid, annual quota, accrual (yearly upfront o… | MUST | Proposed | — | |
+| FR-LV-02 | Leave policy assigned to employees (default per organisation; override per employee) | MUST | Proposed | — | |
+| FR-LV-03 | Leave balance is a ledger | MUST | Proposed | — | |
+| FR-LV-04 | Leave application validation: sufficient balance (unless unpaid), no overlap with existing leave, excludes… | MUST | Proposed | — | |
+| FR-LV-05 | Approval flow: single-level (reporting manager) | MUST | Proposed | — | |
+| FR-LV-06 | Accrual and year-end carry-forward run as idempotent scheduled jobs | MUST | Proposed | — | |
+| FR-LV-07 | HR manual adjustment with a mandatory reason; audited | MUST | Proposed | — | |
+| FR-LV-08 | Team leave calendar for managers; organisation calendar for HR | SHOULD | Proposed | — | |
+| FR-LV-09 | Multi-level approval chains, configurable | COULD | Proposed | — | |
+| FR-LV-10 | Biometric or GPS attendance integration | Out of scope | Out of scope | — | |
+
+### Module 4 — Recruitment & ATS
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-ATS-01 | Job opening: title, department, location, employment type, openings, description, structured criteria (must… | MUST | Proposed | — | |
+| FR-ATS-02 | Candidate: name, contact, resume file (PDF/DOCX; size limit 5 MB), source, linked job(s) | MUST | Proposed | — | |
+| FR-ATS-03 | Fixed pipeline stages: Applied → Screening → Interview → Offer → Hired / Rejected | MUST | Proposed | — | |
+| FR-ATS-04 | Interview record: date and time (entered manually), interviewers (employees), structured feedback (rating p… | SHOULD | Proposed | — | |
+| FR-ATS-05 | Moving a candidate to Rejected or Offer is a human action only (see §11) | MUST | Proposed | — | |
+| FR-ATS-06 | Hired candidate → "Convert to employee" pre-fills an employee draft (the entry point for module 12's workflow) | MUST | Proposed | — | |
+| FR-ATS-07 | Candidate data retention: purge or anonymise rejected candidates after a configurable period (default 180 d… | SHOULD | Proposed | — | |
+| FR-ATS-08 | Public careers page or apply form | COULD | Proposed | — | |
+| FR-ATS-09 | Calendar or video-meeting integration; job-board posting | Out of scope | Out of scope | — | |
+
+### Module 5 — Payroll & Compensation
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-PAY-01 | Salary components: earnings and deductions | MUST | Proposed | — | |
+| FR-PAY-02 | Salary structure assigned per employee with an effective date (history preserved; revisions take effect fro… | MUST | Proposed | — | |
+| FR-PAY-03 | Statutory rules as configurable, versioned rule tables with effective dates: PF (employee/employer rate and… | MUST | Proposed | — | |
+| FR-PAY-04 | Loss of pay computed from the locked attendance summary (FR-ATT-04) | MUST | Proposed | — | |
+| FR-PAY-05 | Income tax (TDS): entered manually as a monthly deduction per employee | MUST | Proposed | — | |
+| FR-PAY-06 | Payroll run lifecycle: `draft → under_review → approved → locked` | MUST | Proposed | — | |
+| FR-PAY-07 | Approval and lock require an HR Manager | MUST | Proposed | — | |
+| FR-PAY-08 | Payslip PDF per employee per locked run, showing the components and the calculation basis | MUST | Proposed | — | |
+| FR-PAY-09 | Monetary values use fixed-point decimals (never floats) | MUST | Proposed | — | |
+| FR-PAY-10 | Payroll register export (CSV) for a locked run | SHOULD | Proposed | — | |
+| FR-PAY-11 | Bank file generation, Form 16, arrears, full and final settlement, reimbursements | Out of scope | Out of scope | — | |
+
+### Module 6 — Performance & OKR
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-PERF-01 | OKRs: an objective (owner, period, visibility) with 1–5 key results (metric type: % / number / boolean; sta… | MUST | Proposed | — | |
+| FR-PERF-02 | Check-ins on key results: value update plus a comment, with history kept | MUST | Proposed | — | |
+| FR-PERF-03 | Review cycle created by HR: period, participants, self-review form, manager-review form, rating scale (conf… | SHOULD | Proposed | — | |
+| FR-PERF-04 | Review flow: self-review → manager review → shared with the employee → employee acknowledges | SHOULD | Proposed | — | |
+| FR-PERF-05 | Continuous feedback notes (manager → report, private to HR, the manager and the employee) | COULD | Proposed | — | |
+| FR-PERF-06 | 360 feedback, calibration, bell-curve normalisation | Out of scope | Out of scope | — | |
+
+### Module 7 — Project / Task / Timesheet
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-PRJ-01 | Projects: name, client (free text), manager, members, status | MUST | Proposed | — | |
+| FR-PRJ-02 | Tasks: title, project, assignee, status (todo/in-progress/done), due date | SHOULD | Proposed | — | |
+| FR-PRJ-03 | Weekly timesheet: hours per project (and optionally per task) per day → submit → manager approves or rejects | MUST | Proposed | — | |
+| FR-PRJ-04 | Approved timesheet hours are available as a workload signal for modules 13 and 14 | SHOULD | Proposed | — | |
+| FR-PRJ-05 | Billing, invoicing, Gantt charts, dependencies | Out of scope | Out of scope | — | |
+
+### Module 8 — Learning & Development
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-LND-01 | Course catalogue: title, description, external URL or uploaded file, duration, skills tagged (from the orga… | MUST | Proposed | — | |
+| FR-LND-02 | Assign a course to an employee (by HR, a manager, or as an approved AI recommendation) with a due date | MUST | Proposed | — | |
+| FR-LND-03 | Employee marks it complete; the manager or HR sees the completion status | MUST | Proposed | — | |
+| FR-LND-04 | Quizzes, SCORM, certificates, content authoring | Out of scope | Out of scope | — | |
+
+### Module 9 — LLM Integration
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-LLM-01 | Provider-agnostic interface with four capabilities: (a) text generation with streaming, (b) structured outp… | MUST | Proposed | — | |
+| FR-LLM-02 | Per-feature model routing via configuration (feature → provider + model + parameters) | MUST | Proposed | — | |
+| FR-LLM-03 | Timeouts, bounded retries with backoff on transient errors, and an optional fallback provider per feature | MUST | Proposed | — | |
+| FR-LLM-04 | Structured-output validation: on a schema failure, retry once with the validation error; if it still fails… | MUST | Proposed | — | |
+| FR-LLM-05 | Prompt templates are version-controlled files with an identifier and a version | MUST | Proposed | — | |
+| FR-LLM-06 | LLM call log per call: tenant, user, feature, provider, model, prompt version, input/output token counts, l… | MUST | Proposed | — | |
+| FR-LLM-07 | Per-tenant AI controls: master on/off, per-feature on/off, monthly token budget with a soft warning (80%) a… | MUST | Proposed | — | |
+| FR-LLM-08 | PII minimisation: the data each feature may send is declared in an allow-list | MUST | Proposed | — | |
+| FR-LLM-09 | AI usage dashboard for Org Admin (per tenant) and Super Admin (aggregate only) | SHOULD | Proposed | — | |
+| FR-LLM-10 | Deterministic test doubles for providers in automated tests | MUST | Proposed | — | |
+
+### Module 10 — AI HR Copilot & RAG
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-RAG-01 | HR or Org Admin uploads policy documents (PDF, DOCX, MD, TXT; ≤ 20 MB) with title, category, audience (all… | MUST | Proposed | — | |
+| FR-RAG-02 | Asynchronous ingestion pipeline: extract text → chunk with structure awareness (keep headings and section n… | MUST | Proposed | — | |
+| FR-RAG-03 | Retrieval is filtered in the database query by `organisation_id` AND the caller's allowed audiences, before… | MUST | Proposed | — | |
+| FR-RAG-04 | Answers must include citations (document title, section or page, link to the source passage) | MUST | Proposed | — | |
+| FR-RAG-05 | Refusal when not grounded | MUST | Proposed | — | |
+| FR-RAG-06 | Tools (read-only, scoped to the caller): `get_my_leave_balance`, `get_my_upcoming_leaves`, `get_my_attendan… | MUST | Proposed | — | |
+| FR-RAG-07 | The Copilot cannot take write actions (it cannot apply for leave or change data) | MUST | Proposed | — | |
+| FR-RAG-08 | Streaming responses; conversation history per user (persisted, deletable by the user); thumbs-up/down feedb… | MUST | Proposed | — | |
+| FR-RAG-09 | Prompt-injection hardening: retrieved text is treated as data, not instructions | MUST | Proposed | — | |
+| FR-RAG-10 | Document versioning: replacing a document re-indexes it, and old chunks are removed | MUST | Proposed | — | |
+| FR-RAG-11 | Evaluation set: ≥ 30 questions with expected source sections (including ≥ 5 unanswerable and ≥ 3 cross-audi… | MUST | Proposed | — | |
+| FR-RAG-12 | HR view: most-asked topics and unanswered questions (to identify policy gaps) | COULD | Proposed | — | |
+
+### Module 11 — AI Recruitment Intelligence
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-AIR-01 | Resume parsing → structured profile (skills, experience entries with dates, education, certifications, tota… | MUST | Proposed | — | |
+| FR-AIR-02 | Blind scoring: the scoring input excludes name, email, phone, photo, address, gender, age or DOB, marital s… | MUST | Proposed | — | |
+| FR-AIR-03 | Match score per criterion: met / partially met / not met / no evidence, each with quoted evidence from the… | MUST | Proposed | — | |
+| FR-AIR-04 | Semantic pre-ranking (embedding similarity between the job criteria and the profile) for large candidate pools | SHOULD | Proposed | — | |
+| FR-AIR-05 | Ranking is advisory | MUST | Proposed | — | |
+| FR-AIR-06 | JD draft generation from title, level and criteria; the human edits before publishing | SHOULD | Proposed | — | |
+| FR-AIR-07 | Interview question generation per candidate (criteria plus identified gaps) | SHOULD | Proposed | — | |
+| FR-AIR-08 | Every AI score is stored with prompt version, model, timestamp and evidence, so re-runs are comparable and… | MUST | Proposed | — | |
+| FR-AIR-09 | Evaluation: on a labelled set of ≥ 20 synthetic resumes against 2 jobs, report the agreement between AI per… | MUST | Proposed | — | |
+
+### Module 12 — Multi-Agent HR System
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-AGT-01 | Workflow "Onboard new hire", started by HR from a Hired candidate or a draft employee | MUST | Proposed | — | |
+| FR-AGT-02 | Graph nodes: Supervisor/Planner → Records agent (drafts the employee record fields from candidate and offer… | MUST | Proposed | — | |
+| FR-AGT-03 | Output is a set of proposed actions (typed: `create_employee`, `assign_leave_policy`, `assign_course`, `cre… | MUST | Proposed | — | |
+| FR-AGT-04 | HR approves, edits or rejects each action individually | MUST | Proposed | — | |
+| FR-AGT-05 | Workflow state is persisted (LangGraph checkpointer on Postgres), so a paused workflow survives restarts an… | MUST | Proposed | — | |
+| FR-AGT-06 | Run trace visible to HR: steps, tools called, outcome; failures shown per step with a retry option | SHOULD | Proposed | — | |
+| FR-AGT-07 | Guardrails: a maximum number of steps and tool calls per run, a token budget per run, and a tool allow-list… | MUST | Proposed | — | |
+| FR-AGT-08 | A second workflow (for example offboarding) | COULD | Proposed | — | |
+
+### Module 13 — Predictive Workforce Intelligence
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-PRED-01 | Attrition-risk model (scikit-learn logistic regression baseline and XGBoost) trained offline | MUST | Proposed | — | |
+| FR-PRED-02 | Scoring uses only features available in HRFlow's schema (tenure, leave usage, loss-of-pay days, timesheet o… | MUST | Proposed | — | |
+| FR-PRED-03 | Each score is shown as a band (low/medium/high), not a precise probability, with the top contributing facto… | MUST | Proposed | — | |
+| FR-PRED-04 | Visible to HR Manager (individual level, audited on access) and to Org Admin | MUST | Proposed | — | |
+| FR-PRED-05 | A permanent disclaimer: "Advisory only | MUST | Proposed | — | |
+| FR-PRED-06 | Scheduled batch scoring (weekly) with model-version tracking | SHOULD | Proposed | — | |
+| FR-PRED-07 | Headcount or leave-demand forecasting | Out of scope | Out of scope | — | |
+
+### Module 14 — AI Performance & Skills Intelligence
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-SKL-01 | Organisation skill taxonomy (name, category, synonyms), seeded and editable by HR | MUST | Proposed | — | |
+| FR-SKL-02 | AI-extracted skills shown as suggestions; the employee or manager confirms before they are added to the pro… | MUST | Proposed | — | |
+| FR-SKL-03 | Role skill profile (designation → required skills with target level) | MUST | Proposed | — | |
+| FR-SKL-04 | Course recommendations for gaps (from the module 8 catalogue) | SHOULD | Proposed | — | |
+| FR-SKL-05 | Review draft summary from OKR progress and feedback notes | SHOULD | Proposed | — | |
+
+### Module 15 — AI Workflow Automation & Decision Support
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-AUTO-01 | Automation rules from a fixed set of trigger types: probation end in N days, approval pending > N days, doc… | MUST | Proposed | — | |
+| FR-AUTO-02 | Rules evaluated by an idempotent scheduled job; executions logged | MUST | Proposed | — | |
+| FR-AUTO-03 | Decision brief on a leave-approval screen: team members on leave in the same period, project deadlines in t… | SHOULD | Proposed | — | |
+| FR-AUTO-04 | The decision brief makes no approve/reject recommendation | MUST | Proposed | — | |
+
+### Supporting capabilities
+
+| ID | Requirement (short) | Priority | Status | Evidence | Notes |
+|---|---|---|---|---|---|
+| FR-DOC-01 | Central file service: upload validation (type by content, not only by extension; size limits), virus scanni… | MUST | Proposed | — | |
+| FR-NOT-01 | In-app notification centre (unread count, mark read, deep links) | MUST | Proposed | — | |
+| FR-NOT-02 | Transactional email for invites, password resets, approval requests and decisions, payslip published | MUST | Proposed | — | |
+| FR-NOT-03 | Per-user email preferences for non-critical notifications | COULD | Proposed | — | |
+| FR-AUD-01 | Append-only audit log: who (user, role), what (action, entity type, entity ID), when, tenant, IP, user agen… | MUST | Proposed | — | |
+| FR-AUD-02 | Audit viewer for Org Admin and HR Manager with filters (actor, entity, action, date) | MUST | Proposed | — | |
+| FR-AUD-03 | Audit entries cannot be edited or deleted through the application | MUST | Proposed | — | |
+| FR-ANL-01 | Role-based home dashboards | MUST | Proposed | — | |
+| FR-CMP-01 | Privacy notice shown on first login (what data is collected and why, AI processing disclosure) | MUST | Proposed | — | |
+| FR-CMP-02 | Employee "My data" view: all personal data held about them, exportable as JSON/CSV | SHOULD | Proposed | — | |
+| FR-CMP-03 | Data deletion or anonymisation for exited employees and rejected candidates after the retention period, run… | SHOULD | Proposed | — | |
+| FR-CMP-04 | The product states that it is *designed with India's Digital Personal Data Protection Act, 2023 principles… | MUST | Proposed | — | |
+| FR-ADM-01 | Org Admin settings: organisation profile, users and roles, leave and attendance settings, payroll settings… | MUST | Proposed | — | |
+| FR-ADM-02 | Super Admin console: tenants, platform health (service status, queue depth), aggregate AI usage | MUST | Proposed | — | |
+
+## Success criteria and measurements (PRD §19.3)
+
+| ID | Criterion | Result | Date / source |
+|---|---|---|---|
+| SC-01 | Tenant-isolation test suite | Not yet measured | — |
+| SC-02 | Payroll golden tests and leave-engine tests, ≥ 90% coverage | Not yet measured | — |
+| SC-03 | RAG evaluation (≥ 30 questions) | Not yet measured | — |
+| SC-04 | Resume criterion-scoring agreement (≥ 20 resumes) | Not yet measured | — |
+| SC-05 | Human-approval gates | Not yet measured | — |
+| SC-06 | E2E journeys J1–J6 | Not yet measured | — |
+| SC-07 | Performance (NFR-PERF-01, NFR-PERF-02) | Not yet measured | — |
+| SC-08 | Security self-assessment (ASVS L1, dependency audit) | Not yet measured | — |
+| SC-09 | Deployment (HTTPS URL, backups, restore test) | Not yet measured | — |
+
+## Infrastructure
+
+| Item | Status | Notes |
+|---|---|---|
+| Repository layout (ARCHITECTURE §3) | Proposed | |
+| Docker Compose (dev and prod) | Proposed | |
+| CI (lint, types, tests, isolation, E2E, audits) | Proposed | Branch protection on `main` to be enabled once CI exists (AGENTS AG-04) |
+| Database migrations, RLS, roles | Proposed | |
+| Synthetic seed data (3 tenants) | Proposed | |
+| Deployment (VM, Caddy, GHCR) | Proposed | |
+| Backups and restore test | Proposed | |
+
+## Known limitations
+
+- No code exists yet; everything above is design only.
+
+## Open decisions
+
+- PRD **D-03**: feedback from the 12 Dec analysis review.
+- PRD **D-16**: monthly LLM budget amount.
