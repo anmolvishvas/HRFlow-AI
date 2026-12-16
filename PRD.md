@@ -1,7 +1,7 @@
 # HRFlow AI — Product Requirements Document (PRD)
 
 > **Working name:** HRFlow AI — An Intelligent Human Resource Management and Workforce Intelligence Platform Powered by Generative AI, Large Language Models and Autonomous AI Agents
-> **Document status:** Draft v0.3 — module tiering approved; D-06, D-08, D-09 and D-15 decided through ARCHITECTURE.md (16 Dec 2026); other decisions in §17 still open
+> **Document status:** v0.4 — all decisions in §17 approved as recommended (16 Dec 2026), except D-03 and D-16, which need input from the owner
 > **Date:** 16 Dec 2026
 > **Owner:** Project author (solo developer)
 > **Context:** MCA Semester 4 Major Project, Parul University. Independent project built outside any employer; it contains no confidential employer information and must never reference any.
@@ -869,31 +869,33 @@ Every tenant-owned entity carries `id` (UUID), `organisation_id`, `created_at`, 
 
 ---
 
-## 17. Decisions needing your approval
+## 17. Decisions
 
-| ID | Decision | Recommendation |
+Approved as recommended by the owner on 16 Dec 2026, except **D-03** and **D-16**, which need input from the owner and remain open.
+
+| ID | Decision | Outcome |
 |---|---|---|
-| D-01 | Custom roles in the MVP? | No. Six fixed roles. |
+| D-01 | Custom roles in the MVP? | ✅ **Approved** (16 Dec 2026): no custom roles. Six fixed roles. |
 | D-02 | Realistic weekly hours available? | ✅ **Decided:** about 25 h a week (~310 h in total). See §5.1. |
-| D-03 | Incorporate feedback from the 12 Dec analysis review | Share it; update this PRD before 9 Jan. |
-| D-04 | Module 15 vs module 12 overlap | Keep both with the split in §7.15. Merge 15 into 12 if behind. |
+| D-03 | Incorporate feedback from the 12 Dec analysis review | ⏳ **Open:** needs the feedback from the 12 Dec review. Update this PRD before 9 Jan. |
+| D-04 | Module 15 vs module 12 overlap | ✅ **Approved** (16 Dec 2026): keep both, with the split in §7.15. Merge 15 into 12 if behind. |
 | D-05 | Module tiering (§5.2) | ✅ **Approved** as proposed (16 Dec 2026). |
 | D-06 | Tenant isolation mechanism | ✅ **Decided** (ARCHITECTURE A-06, 16 Dec 2026): shared schema plus `organisation_id` plus Postgres RLS as a second layer. |
-| D-07 | TDS handling | Manual monthly TDS entry; full computation out of scope. |
+| D-07 | TDS handling | ✅ **Approved** (16 Dec 2026): manual monthly TDS entry; full computation out of scope. |
 | D-08 | Embedding provider | ✅ **Decided** (ARCHITECTURE A-09, 16 Dec 2026): Gemini embeddings at 768 dimensions, with the model and dimension fixed per index. |
 | D-09 | Retrieval method | ✅ **Decided** (ARCHITECTURE A-10, 16 Dec 2026): hybrid (pgvector plus Postgres full-text). Reranking only if the evaluation shows it is needed. |
-| D-10 | Blind-scoring field list | As listed in FR-AIR-02 (including institution names). |
-| D-11 | Org Admin access to sensitive data and payroll approval | No. Separation of duties. |
-| D-12 | Attrition model training data | Train on a documented synthetic dataset generated from HRFlow's own schema, with openly stated assumptions. Alternatively a public dataset mapped to our features, provided its licence permits academic use and its feature mismatch is documented. Either way, label it a **pipeline demonstration**, not a validated predictor. |
-| D-13 | Manager visibility of attrition risk | Team aggregate only. |
-| D-14 | Decision brief gives no recommendation | Confirm: facts and policy only. |
+| D-10 | Blind-scoring field list | ✅ **Approved** (16 Dec 2026): the field list in FR-AIR-02, including institution names. |
+| D-11 | Org Admin access to sensitive data and payroll approval | ✅ **Approved** (16 Dec 2026): no. Separation of duties. |
+| D-12 | Attrition model training data | ✅ **Approved** (16 Dec 2026): train on a documented synthetic dataset generated from HRFlow's own schema, with openly stated assumptions, and label the model a **pipeline demonstration**, not a validated predictor. |
+| D-13 | Manager visibility of attrition risk | ✅ **Approved** (16 Dec 2026): team aggregate only. |
+| D-14 | Decision brief gives no recommendation | ✅ **Approved** (16 Dec 2026): facts and policy only; no recommendation. |
 | D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): arq behind an `enqueue()` wrapper, with SAQ as the fallback. Not Celery. |
-| D-16 | Monthly LLM budget cap | Please state an amount. |
+| D-16 | Monthly LLM budget cap | ⏳ **Open:** needs an amount from the owner. |
 | D-17 | Vue component library | ✅ **Decided** (DESIGN D-D5, 16 Dec 2026): Reka UI primitives plus TanStack Table, styled with Tailwind. |
-| D-18 | Email provider | Any transactional provider with a free tier; Mailpit for development. |
-| D-19 | Cloud host | A single VM with Docker Compose plus a managed or self-hosted Postgres with backups. |
-| D-20 | Default LLM per feature | Decide after a small comparison on our own evaluation sets (quality, latency, cost). Record the result in the report. |
-| D-21 | Product name | Keep "HRFlow AI" as the working name. Check for naming conflicts before final submission. |
+| D-18 | Email provider | ✅ **Approved** (16 Dec 2026): a transactional provider with a free tier; Mailpit for development. The specific provider is chosen at deployment setup. |
+| D-19 | Cloud host | ✅ **Approved** (16 Dec 2026): a single VM with Docker Compose and self-hosted Postgres with nightly backups (ARCHITECTURE A-07, A-08). The specific cloud provider is chosen at deployment setup. |
+| D-20 | Default LLM per feature | ✅ **Approved** (16 Dec 2026): decide per feature after a small comparison on our own evaluation sets (quality, latency, cost). Record the result in the report. |
+| D-21 | Product name | ✅ **Approved** (16 Dec 2026): keep "HRFlow AI" as the working name. Check for naming conflicts before final submission. |
 
 ---
 
