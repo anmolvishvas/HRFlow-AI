@@ -889,7 +889,7 @@ Approved as recommended by the owner on 16 Dec 2026, except **D-03** and **D-16*
 | D-12 | Attrition model training data | ✅ **Approved** (16 Dec 2026): train on a documented synthetic dataset generated from HRFlow's own schema, with openly stated assumptions, and label the model a **pipeline demonstration**, not a validated predictor. |
 | D-13 | Manager visibility of attrition risk | ✅ **Approved** (16 Dec 2026): team aggregate only. |
 | D-14 | Decision brief gives no recommendation | ✅ **Approved** (16 Dec 2026): facts and policy only; no recommendation. |
-| D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): arq behind an `enqueue()` wrapper, with SAQ as the fallback. Not Celery. |
+| D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): SAQ behind an `enqueue()` wrapper (amended from arq, which requires an old redis-py). Not Celery. |
 | D-16 | Monthly LLM budget cap | ⏳ **Open:** needs an amount from the owner. |
 | D-17 | Vue component library | ✅ **Decided** (DESIGN D-D5, 16 Dec 2026): Reka UI primitives plus TanStack Table, styled with Tailwind. |
 | D-18 | Email provider | ✅ **Approved** (16 Dec 2026): a transactional provider with a free tier; Mailpit for development. The specific provider is chosen at deployment setup. |

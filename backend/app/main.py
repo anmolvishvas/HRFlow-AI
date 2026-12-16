@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.core import health
+from app.core import health, jobs
 from app.core.config import Settings, get_settings
 from app.core.db import create_database, create_platform_database
 from app.core.errors import register_error_handlers
@@ -24,9 +24,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.db = create_database(settings)
         app.state.platform_db = create_platform_database(settings)
         app.state.redis = create_redis(settings)
+        app.state.queue = jobs.create_queue(settings)
         try:
             yield
         finally:
+            await jobs.close_queue(app.state.queue)
             await app.state.redis.aclose()
             await app.state.platform_db.dispose()
             await app.state.db.dispose()
@@ -45,4 +47,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(auth_router)
+    app.include_router(jobs.router)
     return app

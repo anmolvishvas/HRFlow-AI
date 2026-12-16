@@ -158,7 +158,7 @@ Total ≈ 290 h of build and test (including ≈ 30 h of SHOULD items inside the
   3. `core/auth.py` (`current_user`; Redis cache of active status, token version and roles for 60 s) and `core/permissions.py` (permission registry from the PRD §14 matrix; `require(permission, scope, target)`; a CI check that every route declares a permission).
   4. `core/ratelimit.py`: login lockout (5 failures in 15 min) and the API §8 limits.
   5. **Async backbone:**
-     - `core/jobs.py` (enqueue wrapper over arq) and `app/worker.py`;
+     - `core/jobs.py` (enqueue wrapper over SAQ, A-01 as amended) and `app/worker.py`;
      - `email_outbox` table + `core/email.py` (outbox writer, SMTP sender job with backoff; Mailpit locally);
      - `background_jobs` status endpoint.
   6. Module `auth` endpoints (API §5.1): login, refresh, logout, invites, password forgot/reset/change, `/me`, privacy notice, users and roles.

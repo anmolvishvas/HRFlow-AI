@@ -65,7 +65,7 @@
 | Validation and settings | **Pydantic v2**, **pydantic-settings** | One schema system for API contracts, LLM structured outputs and configuration. | — |
 | ORM and migrations | **SQLAlchemy 2.0 (async)** + **Alembic** | Mature, explicit SQL control (needed for RLS and pgvector queries), versioned migrations. | SQLModel: thin layer, adds little. Raw SQL: too much boilerplate. |
 | DB driver | **psycopg 3** (async) | **One driver for everything**: SQLAlchemy async and the LangGraph Postgres checkpointer both use psycopg 3. asyncpg would mean running two drivers. | asyncpg |
-| Background jobs and cron | **arq** (Redis-backed, async) behind our own `jobs.enqueue()` interface | Small, async-native, cron support, uses the Redis we already have. `[DECISION A-01]` arq has low maintenance activity, so check its status at implementation time. Because of the wrapper, swapping to SAQ (similar API) is a contained change. | Celery: heavy and sync-first, more configuration than needed. RQ, Dramatiq: sync. |
+| Background jobs and cron | **SAQ** (Redis-backed, async) behind our own `core/jobs` interface | Small, async-native, cron support, uses the Redis we already have. `[DECISION A-01]` Amended 16 Dec 2026: arq was the first choice, but arq 0.28 requires redis-py < 6; SAQ (the named fallback) is more actively maintained and works with redis-py 7. | Celery: heavy and sync-first, more configuration than needed. RQ, Dramatiq: sync. |
 | Auth primitives | **PyJWT**, **argon2-cffi** | Minimal, well-audited libraries. No auth framework is needed for email + password + JWT. | FastAPI-Users: opinionated, and hides tenant logic. |
 | Field encryption | **cryptography** (AES-GCM) | Application-level encryption of Restricted fields (PRD NFR-SEC-05). | pgcrypto: the key would have to be sent to the database in queries. |
 | LLM SDKs | **anthropic** (official), **google-genai** (official) | Official SDKs, used only inside the provider adapters (§10.2). | LangChain model wrappers: an extra abstraction layer on top of our own. |
@@ -101,7 +101,7 @@
 |---|---|---|
 | Database | **PostgreSQL 17+** with **pgvector** | Relational data, full-text search (`tsvector`), vectors and RLS in one transactional store |
 | Vector store | **pgvector**, with an **HNSW** index | **Qdrant is rejected.** At MVP scale (≤ 50 documents × 3 tenants, about 10–50k chunks), pgvector is well within its comfortable range. Keeping vectors in Postgres means **the same RLS tenant isolation and audience filtering apply to retrieval**, inside one transaction. A second store would need its own tenancy enforcement and synchronisation. |
-| Cache and queue | **Redis 7** | Job queue (arq), rate-limit counters, permission and budget caches, provider circuit-breaker state |
+| Cache and queue | **Redis 7** | Job queue (SAQ), rate-limit counters, permission and budget caches, provider circuit-breaker state |
 | Object storage | **MinIO** (local) / S3-compatible bucket (cloud) | Uploads, payslip PDFs, model artefacts |
 | Reverse proxy | **Caddy** | Automatic HTTPS (Let's Encrypt), serves the SPA, proxies `/api`. One small config file. |
 | Containers | **Docker** + **Docker Compose** | Same topology locally and on the VM |
@@ -159,7 +159,7 @@ HRFlow-AI/
 │   ├── app/
 │   │   ├── main.py               # FastAPI app factory: middleware, routers, handlers
 │   │   ├── asgi.py               # ASGI entry point (uvicorn app.asgi:app) [SF-04]
-│   │   ├── worker.py             # arq WorkerSettings: job + cron registry
+│   │   ├── worker.py             # SAQ worker settings: job + cron registry
 │   │   ├── core/                 # cross-cutting, no business logic
 │   │   │   ├── config.py         # pydantic-settings
 │   │   │   ├── db.py             # engine, session, tenant-context transaction
@@ -901,7 +901,7 @@ One VM running Docker Compose, with these services:
 
 - `caddy` (TLS, static SPA, `/api` proxy)
 - `api` (uvicorn, 2 workers)
-- `worker` (arq)
+- `worker` (SAQ)
 - `postgres` (pgvector image, data on a volume)
 - `redis` (with a password)
 
@@ -943,7 +943,7 @@ manual "Deploy" workflow (environment approval) → SSH to VM →
 | By | Architecture deliverables (all currently `Proposed`) |
 |---|---|
 | **9 Jan** (design review) | This document approved; ERD; OpenAPI skeleton; repository scaffold (§3) with Compose dev stack, CI, `core` (config, db with tenant context, auth, permissions, audit, errors), RLS migration pattern and the first isolation tests |
-| **30 Jan** (60–70%) | Modules 1, 2, 3 on this architecture; LLM layer (§10.2) with both adapters, the call log and budgets; RAG ingestion and Copilot end to end; arq worker and cron; staging deployment |
+| **30 Jan** (60–70%) | Modules 1, 2, 3 on this architecture; LLM layer (§10.2) with both adapters, the call log and budgets; RAG ingestion and Copilot end to end; SAQ worker and cron; staging deployment |
 | **27 Feb** | Remaining modules; agent graph with interrupt/resume; ML scoring job; E2E and isolation suites green; production deploy, backups, restore test |
 | **13 Mar** | Hardening only |
 
@@ -971,7 +971,7 @@ All decisions below were **approved as recommended** by the owner on 16 Dec 2026
 
 | ID | Decision | Approved choice |
 |---|---|---|
-| A-01 | Job queue library | ✅ arq behind an `enqueue()` wrapper (SAQ as the fallback) |
+| A-01 | Job queue library | ✅ SAQ behind the `core/jobs` wrapper. Amended by the owner on 16 Dec 2026 from arq, which requires redis-py < 6 (ADR 0014). |
 | A-02 | Error tracking | ✅ Sentry free tier with PII scrubbing (optional) |
 | A-03 | Charts | ✅ Chart.js via vue-chartjs |
 | A-04 | Enforce module boundaries in CI | ✅ import-linter contracts (lightweight) |

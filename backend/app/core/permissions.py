@@ -56,25 +56,39 @@ AUTH_USER_READ = _permission("auth.user.read", Scope.ORG)
 AUTH_USER_MANAGE = _permission("auth.user.manage", Scope.ORG)
 # API §5.1: resending an invite is open to OA and HR (HR invites employees).
 AUTH_INVITE_RESEND = _permission("auth.invite.resend", Scope.ORG)
+# API §12: a job's status is visible to the user who enqueued it, OA and HR.
+JOBS_JOB_READ = _permission("jobs.job.read", Scope.OWN, Scope.ORG)
 
 PERMISSIONS: Mapping[str, Permission] = {
-    p.key: p for p in (PLATFORM_TENANT_MANAGE, AUTH_USER_READ, AUTH_USER_MANAGE, AUTH_INVITE_RESEND)
+    p.key: p
+    for p in (
+        PLATFORM_TENANT_MANAGE,
+        AUTH_USER_READ,
+        AUTH_USER_MANAGE,
+        AUTH_INVITE_RESEND,
+        JOBS_JOB_READ,
+    )
 }
+
+_OWN = frozenset({Scope.OWN})
+_ORG = frozenset({Scope.ORG})
 
 ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
     Role.SUPER_ADMIN: {PLATFORM_TENANT_MANAGE: frozenset({Scope.PLATFORM})},
     Role.ORG_ADMIN: {
-        AUTH_USER_READ: frozenset({Scope.ORG}),
-        AUTH_USER_MANAGE: frozenset({Scope.ORG}),
-        AUTH_INVITE_RESEND: frozenset({Scope.ORG}),
+        AUTH_USER_READ: _ORG,
+        AUTH_USER_MANAGE: _ORG,
+        AUTH_INVITE_RESEND: _ORG,
+        JOBS_JOB_READ: _ORG,
     },
     Role.HR_MANAGER: {
-        AUTH_USER_READ: frozenset({Scope.ORG}),
-        AUTH_INVITE_RESEND: frozenset({Scope.ORG}),
+        AUTH_USER_READ: _ORG,
+        AUTH_INVITE_RESEND: _ORG,
+        JOBS_JOB_READ: _ORG,
     },
-    Role.RECRUITER: {},
-    Role.MANAGER: {},
-    Role.EMPLOYEE: {},
+    Role.RECRUITER: {JOBS_JOB_READ: _OWN},
+    Role.MANAGER: {JOBS_JOB_READ: _OWN},
+    Role.EMPLOYEE: {JOBS_JOB_READ: _OWN},
 }
 
 
