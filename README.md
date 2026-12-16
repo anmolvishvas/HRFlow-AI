@@ -70,6 +70,7 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 | `make dev` / `make up` / `make down` / `make logs` | Run, start in background, stop, follow logs |
 | `make services` | Start only Postgres and Redis (for running tests on the host) |
 | `make migrate` | Apply database migrations (also runs automatically before the API starts) |
+| `make seed` | Load the synthetic demo data (3 fictional organisations for now); safe to run again |
 | `make db-reset` | Delete the local database volume; the next `make dev` recreates it |
 | `make install` | Install backend (uv) and frontend (pnpm) dependencies on the host |
 | `make lint` | Ruff (lint and format check), ESLint, Prettier check |
