@@ -4,20 +4,20 @@ An intelligent, multi-tenant Human Resource Management and Workforce Intelligenc
 
 An independent MCA Semester 4 Major Project (Parul University), built as a serious product rather than a CRUD demo.
 
-> **Current state:** foundation build. The documents are approved and the project skeleton runs (backend, frontend, database, Redis, CI). **No HR features are implemented yet.** See [`STATUS.md`](STATUS.md) for the honest, per-requirement status.
+> **Current state:** foundation build. The documents are approved and the project skeleton runs (backend, frontend, database, Redis, CI). **No HR features are implemented yet.** See [`STATUS.md`](docs/STATUS.md) for the honest, per-requirement status.
 
 ## Documents
 
 | Document | Contents |
 |---|---|
-| [`PRD.md`](PRD.md) | Product requirements: 15 modules, roles, journeys, human-approval points, success criteria |
-| [`DESIGN.md`](DESIGN.md) | UI design system, AI interaction patterns, masking, states |
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Modular monolith, multi-tenancy, AI architecture, deployment |
-| [`DATABASE.md`](DATABASE.md) | Data model, ER diagrams, data dictionary, row-level security, retention |
-| [`API.md`](API.md) | Endpoints, auth, streaming, external APIs, failure handling |
+| [`PRD.md`](docs/PRD.md) | Product requirements: 15 modules, roles, journeys, human-approval points, success criteria |
+| [`DESIGN.md`](docs/DESIGN.md) | UI design system, AI interaction patterns, masking, states |
+| [`ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Modular monolith, multi-tenancy, AI architecture, deployment |
+| [`DATABASE.md`](docs/DATABASE.md) | Data model, ER diagrams, data dictionary, row-level security, retention |
+| [`API.md`](docs/API.md) | Endpoints, auth, streaming, external APIs, failure handling |
 | [`AGENTS.md`](AGENTS.md) | Rules for coding agents and contributors |
-| [`STATUS.md`](STATUS.md) | Implementation status: implemented / partial / proposed |
-| [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | Phases and weekly schedule |
+| [`STATUS.md`](docs/STATUS.md) | Implementation status: implemented / partial / proposed |
+| [`IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) | Phases and weekly schedule |
 
 ## Planned stack
 
@@ -96,10 +96,11 @@ backend/     FastAPI app: app/core (config, logging, errors, db, redis, health),
 frontend/    Vue 3 + TypeScript + Tailwind: src/{app,api,components,layouts,features,composables,lib,styles}
 infra/       compose/ (base + dev), scripts/
 .github/     CI workflow, pull request template, CODEOWNERS
-docs/        adr/ (decision records), api/, evals/, model-cards/
+docs/        PRD, DESIGN, ARCHITECTURE, DATABASE, API, IMPLEMENTATION_PLAN, STATUS;
+             adr/ (decision records), api/, evals/, model-cards/
 ```
 
-Modules (`backend/app/modules/*`, `frontend/src/features/*`) are added phase by phase per [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+Modules (`backend/app/modules/*`, `frontend/src/features/*`) are added phase by phase per [`IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
 
 ## Contributing
 

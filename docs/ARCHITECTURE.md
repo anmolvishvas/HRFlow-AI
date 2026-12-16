@@ -130,8 +130,7 @@ No monorepo tool (Nx, Turborepo) is used. Two independent package managers (`uv`
 
 ```
 HRFlow-AI/
-├── PRD.md · DESIGN.md · ARCHITECTURE.md · DATABASE.md · API.md
-├── AGENTS.md · IMPLEMENTATION_PLAN.md · STATUS.md · README.md
+├── README.md · AGENTS.md         # stay at the root [SF-08]
 ├── Makefile                      # dev up/down, test, lint, migrate, seed, eval
 ├── .env.example                  # every variable, no secrets (§11)
 ├── .github/
@@ -139,6 +138,8 @@ HRFlow-AI/
 │   ├── pull_request_template.md
 │   └── CODEOWNERS
 ├── docs/
+│   ├── PRD.md · DESIGN.md · ARCHITECTURE.md · DATABASE.md · API.md
+│   ├── IMPLEMENTATION_PLAN.md · STATUS.md   # [SF-08]
 │   ├── adr/                      # short Architecture Decision Records (one per A-xx decision)
 │   ├── api/                      # exported OpenAPI snapshot per release
 │   ├── evals/                    # RAG and resume-scoring eval sets + recorded results
@@ -984,4 +985,4 @@ All decisions below were **approved as recommended** by the owner on 16 Dec 2026
 | A-12 | DB driver | ✅ psycopg 3 for both SQLAlchemy and the LangGraph checkpointer |
 | A-13 | Python and frontend tooling | ✅ uv + ruff + mypy; pnpm + ESLint + vue-tsc |
 
-Scaffold-level decisions taken while building Phase 1 (SF-01 to SF-07) are recorded in IMPLEMENTATION_PLAN §6.1.
+Scaffold-level decisions taken while building Phase 1 (SF-01 to SF-08) are recorded in IMPLEMENTATION_PLAN §6.1.
