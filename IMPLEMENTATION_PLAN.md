@@ -1,13 +1,13 @@
 # HRFlow AI — Implementation Plan (IMPLEMENTATION_PLAN.md)
 
-> **Status:** v0.2, 16 Dec 2026. All decisions in §6 (PL-01 to PL-05) approved as recommended.
+> **Status:** v0.3, 16 Dec 2026. All decisions in §6 (PL-01 to PL-05, SF-01 to SF-07) approved as recommended.
 > **Sources of truth:**
 > - `PRD.md`: tiers §5, the 30 Jan definition §5.3, cut order §5.4, journeys §6, delivery plan §20.
 > - `ARCHITECTURE.md`: structure §3–§4, AI §10, testing §16, deployment §17, checklist §18.
 > - `DATABASE.md`, `API.md`, `DESIGN.md`, `AGENTS.md`.
 >
 > This plan **refines** PRD §20 into small phases and a weekly schedule. Where it differs from PRD §20, the difference is listed as a decision in §6.
-> **Implementation status today:** documents only. No application code exists, and every phase below is `Proposed`. Progress is tracked in `STATUS.md`, never in this file.
+> **Implementation status:** tracked in `STATUS.md`, never in this file.
 
 ---
 
@@ -95,14 +95,14 @@ Total ≈ 290 h of build and test (including ≈ 30 h of SHOULD items inside the
 - **Prerequisites:** approved docs (done).
 - **Tasks:**
   1. Monorepo layout (ARCHITECTURE §3): `backend/`, `frontend/`, `infra/`, `docs/`, `ml/` (empty placeholder only when first needed), root `Makefile`, `.env.example`, `.gitignore`.
-  2. `infra/compose/compose.yml` and `compose.dev.yml`: Postgres 17 + pgvector image, Redis (password), MinIO, Mailpit, `api`, `worker`, Vite dev server.
+  2. `infra/compose/compose.yml` and `compose.dev.yml`: Postgres 17 + pgvector image, Redis (password), `api`, Vite dev server. The `worker` and Mailpit arrive in Phase 3 and MinIO in Phase 4 `[SF-01]`.
   3. Backend skeleton (`uv`):
      - `app/main.py` app factory;
      - `core/config.py` (typed settings; refuses to start on missing variables);
      - `core/logging.py` (structlog, request ID);
      - `core/errors.py` (problem+json handler);
      - `/health/live` and `/health/ready`.
-  4. Frontend skeleton (`pnpm`): Vue 3 + Vite + TypeScript strict + Tailwind v4 with DESIGN §2 tokens, Vue Router, Pinia, TanStack Query, ESLint and Prettier, Vitest.
+  4. Frontend skeleton (`pnpm`): Vue 3 + Vite + TypeScript strict + Tailwind v4 with DESIGN §2 tokens, Vue Router, ESLint and Prettier, Vitest. Pinia and TanStack Query arrive with the Phase 3 frontend shell `[SF-05]`.
   5. `.github/workflows/ci.yml`:
      - backend: ruff, mypy strict, pytest with Postgres and Redis service containers;
      - frontend: ESLint, `vue-tsc`, Vitest, build;
@@ -588,7 +588,7 @@ Tenant isolation, RBAC, audit logging, human-approval gates, citations in RAG, a
 **Phase 1, task 1–3: create the repository scaffold, dev stack and backend skeleton with CI**, as one small PR on the branch `chore/repo-scaffold`:
 
 1. Root `Makefile` (`dev`, `test`, `lint`, `type`), `.gitignore`, `.env.example` (names from API §12 with placeholders).
-2. `infra/compose/compose.yml` + `compose.dev.yml` with Postgres 17 + pgvector, Redis, MinIO and Mailpit.
+2. `infra/compose/compose.yml` + `compose.dev.yml` with Postgres 17 + pgvector and Redis (MinIO and Mailpit later, SF-01).
 3. `backend/` with `uv`, FastAPI app factory, typed settings, structlog, problem+json handler, `/health/live` and `/health/ready`, and their tests.
 4. `.github/workflows/ci.yml` running ruff, mypy `--strict` and pytest against service containers.
 5. `README.md` "Getting started" with the verified commands; `STATUS.md` infrastructure rows updated (scaffold `Partial`: frontend pending).
@@ -608,3 +608,17 @@ All approved as recommended by the owner on 16 Dec 2026.
 | PL-03 | Order of Tier 3 slices: skills → attrition → timesheets → automation (the reverse of the cut order, so cuts remove the last-built slices first) | Approve |
 | PL-04 | SHOULD items (employee documents, change requests, org chart, CSV import, JD draft, interview questions, pre-ranking, review cycles, register export, my-data export) are built **only** when the current week's milestone is met | Approve |
 | PL-05 | Holiday weeks (21 Dec–3 Jan) planned at 20 h instead of 25 h | Confirmed: 20 h/week for those two weeks |
+
+### 6.1 Scaffold decisions (Phase 1)
+
+Taken while building the scaffold (PR #17). All approved as recommended by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
+|---|---|---|
+| SF-01 | Services not used yet | The `worker` and Mailpit are added in Phase 3, MinIO in Phase 4, with the code that uses them. `.env.example` lists only variables the code reads; each phase adds its own. |
+| SF-02 | TypeScript version | Pinned to `~6.0` until `vue-tsc` and `typescript-eslint` support TypeScript 7. Upgraded in a `chore(deps)` PR. |
+| SF-03 | Installing uv in the backend image | `pip install "uv==0.11.*"` from PyPI rather than copying it from the ghcr.io image. Same result; one fewer registry. |
+| SF-04 | Backend files beyond ARCHITECTURE §3 | `app/asgi.py` (ASGI entry point), `core/redis.py` (client factory), `core/health.py` (health router), `core/routing.py` (`API_PREFIX`, so logged route templates are complete). ARCHITECTURE §3 updated. |
+| SF-05 | Frontend dependencies and files not used yet | Pinia, TanStack Query, Reka UI and Lucide are added with their first use (Phase 3 shell). No frontend Dockerfile until the Phase 5 deployment. No `ALLOWED_ORIGINS` while the Vite dev proxy and the production reverse proxy serve one origin. |
+| SF-06 | Branch protection on `main` (completes AG-04) | Ruleset: pull request required with 0 approvals (GitHub does not allow self-approval), the three CI jobs required and up to date, force pushes and deletion blocked. Set by the owner; steps in README. |
+| SF-07 | Location of frontend unit tests | Colocated `src/**/*.spec.ts` next to the code they test, with Playwright journeys in `frontend/e2e/` (replaces the separate `frontend/tests/` in ARCHITECTURE §3). |
