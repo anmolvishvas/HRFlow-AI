@@ -5,7 +5,7 @@ database, because fixtures truncate every table between tests.
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,8 +15,10 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from pydantic import PostgresDsn
 from sqlalchemy import Engine, create_engine, make_url, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import AppEnv, Settings
+from app.core.db import Database, PlatformDatabase
 from app.main import create_app
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -80,6 +82,24 @@ def app_engine(database_urls: DatabaseUrls, migrated_database: None) -> Iterator
 @pytest.fixture(scope="session")
 def platform_engine(database_urls: DatabaseUrls, migrated_database: None) -> Iterator[Engine]:
     yield from _engine(database_urls.platform)
+
+
+@pytest.fixture
+async def database(database_urls: DatabaseUrls, migrated_database: None) -> AsyncIterator[Database]:
+    # One pooled connection, so consecutive transactions reuse the same session
+    # and a leaked tenant context would show.
+    db = Database(create_async_engine(database_urls.app, pool_size=1, max_overflow=0))
+    yield db
+    await db.dispose()
+
+
+@pytest.fixture
+async def platform_db(
+    database_urls: DatabaseUrls, migrated_database: None
+) -> AsyncIterator[PlatformDatabase]:
+    db = PlatformDatabase(create_async_engine(database_urls.platform))
+    yield db
+    await db.dispose()
 
 
 @pytest.fixture
