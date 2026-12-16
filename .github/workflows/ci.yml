@@ -44,6 +44,8 @@ jobs:
       DATABASE_MIGRATION_URL: postgresql+psycopg://hrflow_owner:ci-owner@localhost:5432/hrflow_test
       DATABASE_PLATFORM_URL: postgresql+psycopg://hrflow_platform:ci-platform@localhost:5432/hrflow_test
       REDIS_URL: redis://localhost:6379/0
+      # Test-only signing secret; not used anywhere real.
+      JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-real-0123456789
     steps:
       - uses: actions/checkout@v4
       - name: Create database roles (same script as local Docker)

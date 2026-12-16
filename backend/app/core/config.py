@@ -5,10 +5,11 @@ Only variables used by code that exists are defined here; later phases add
 their own (and update `.env.example` in the same pull request).
 """
 
+from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn
+from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -41,6 +42,21 @@ class Settings(BaseSettings):
     database_platform_url: PostgresDsn  # hrflow_platform (Super Admin queries)
     redis_url: RedisDsn
     db_pool_size: int = Field(default=10, ge=1, le=50)
+
+    # ARCHITECTURE §7.1, API §12. HS256 secret: at least 32 random bytes (A-05).
+    jwt_secret: SecretStr
+    access_token_ttl_min: int = Field(default=15, ge=1, le=60)
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _jwt_secret_is_long_enough(cls, value: SecretStr) -> SecretStr:
+        if len(value.get_secret_value().encode("utf-8")) < 32:
+            raise ValueError("JWT_SECRET must be at least 32 bytes")
+        return value
+
+    @property
+    def access_token_ttl(self) -> timedelta:
+        return timedelta(minutes=self.access_token_ttl_min)
 
     @property
     def docs_enabled(self) -> bool:

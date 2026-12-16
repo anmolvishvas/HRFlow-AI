@@ -9,6 +9,7 @@ REQUIRED = {
     "DATABASE_URL": "postgresql+psycopg://user:pass@localhost:5432/db",
     "DATABASE_PLATFORM_URL": "postgresql+psycopg://platform:pass@localhost:5432/db",
     "REDIS_URL": "redis://localhost:6379/0",
+    "JWT_SECRET": "unit-test-secret-that-is-at-least-32-bytes",
 }
 
 
@@ -48,3 +49,19 @@ def test_docs_default_depends_on_environment(
     settings = Settings(_env_file=None)
     assert settings.app_env is AppEnv(env)
     assert settings.docs_enabled is expected
+
+
+def test_rejects_short_jwt_secret(clean_env: pytest.MonkeyPatch) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    clean_env.setenv("JWT_SECRET", "x" * 31)
+    with pytest.raises(ValidationError, match="at least 32 bytes"):
+        Settings(_env_file=None)
+
+
+def test_jwt_secret_is_hidden_from_repr(clean_env: pytest.MonkeyPatch) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    settings = Settings(_env_file=None)
+    assert REQUIRED["JWT_SECRET"] not in repr(settings)
+    assert settings.access_token_ttl.total_seconds() == 15 * 60
