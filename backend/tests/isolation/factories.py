@@ -82,6 +82,18 @@ def make_background_job(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
     return job_id
 
 
+def make_privacy_acknowledgement(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    user_id = make_user(connection, org_id)
+    ack_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO privacy_acknowledgements (organisation_id, user_id, notice_version)
+            VALUES (:org_id, :user_id, 'v1') RETURNING id
+        """),
+        {"org_id": org_id, "user_id": user_id},
+    ).scalar_one()
+    return ack_id
+
+
 FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "users": make_user,
     "user_roles": make_user_role,
@@ -89,4 +101,5 @@ FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "organisation_settings": make_organisation_settings,
     "audit_logs": make_audit_log,
     "background_jobs": make_background_job,
+    "privacy_acknowledgements": make_privacy_acknowledgement,
 }

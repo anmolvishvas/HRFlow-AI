@@ -1466,7 +1466,7 @@ Permissions are enforced in services (ARCHITECTURE §7.2). For a few tables whos
 |---|---|
 | `copilot_conversations`, `copilot_messages`, `copilot_message_citations` | Owner is `app_current_user()`, set by `SET LOCAL app.user_id`. Messages and citations check through their conversation. |
 | `notifications` | `user_id = app_current_user()` |
-| `refresh_tokens`, `user_tokens` | No direct app access: these are reached only through the security-definer functions below (§8.5) |
+| `refresh_tokens`, `user_tokens` | No direct app access: these are reached only through the security-definer functions below (§8.5). RLS is forced with no app policy, and the app role has no grant. |
 
 Role-based rules (team scope, HR-only fields) are **not** expressed in RLS. That would duplicate the permission registry and make SQL hard to test. They stay in services, verified by the permission tests (ARCHITECTURE §16). `[DB-03]`
 
@@ -1479,7 +1479,14 @@ Login and token refresh happen **before** a tenant context exists, but RLS would
 | `auth_user_by_email(email)` | id, organisation_id, password_hash, status, token_version, is_platform_admin |
 | `auth_refresh_token(token_hash)` | Token row + user status (for rotation and reuse detection) |
 | `auth_user_token(token_hash, purpose)` | Invite or reset token row if it is unused and unexpired |
+| `auth_issue_refresh_token(user_id, token_hash, expires_at, user_agent)` | New token id, in a new family. The organisation is taken from the user row. `[DB-10]` |
+| `auth_rotate_refresh_token(old_id, token_hash, expires_at, user_agent)` | New token id in the same family, with the old one revoked and linked to it; NULL if the old token is already revoked or expired. `[DB-10]` |
+| `auth_revoke_refresh_family(family_id)` · `auth_revoke_user_refresh_tokens(user_id)` | Number of tokens revoked (logout and reuse detection; password change and deactivation). `[DB-10]` |
+| `auth_issue_user_token(user_id, purpose, token_hash, expires_at, created_by)` | New token id. The user's earlier unused tokens for the same purpose stop working. NULL for a Super Admin. `[DB-10]` |
+| `auth_consume_user_token(token_hash, purpose)` | Marks the token used and returns it, in one statement, so it works once only. `[DB-10]` |
 | `purge_expired(category, before)` | Deletes rows past retention for the given category. **Refuses audit-log cutoffs newer than 1 year** (§9.6). |
+
+Each function does one atomic step; the rules (lockout, reuse detection, expiry periods) stay in the auth service. Only `hrflow_app` may execute them. Because `FORCE ROW LEVEL SECURITY` binds the table owner too, `users`, `refresh_tokens` and `user_tokens` carry an `auth_definer` policy for `hrflow_owner` only, so the functions can reach their rows. The owner role is used only by migrations, so this grants no runtime role anything new. `[DB-10]`
 
 ---
 
@@ -1669,3 +1676,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-07 | Retention defaults (§9.6) | Approve as starting values; review against the institution's guidance before final submission |
 | DB-08 | Stricter checks added by migration 0002 | `users.token_version` ≥ 1; `files.sha256` exactly 32 bytes; `organisation_settings.working_days` 1–7 entries; `ai_features` and `retention_days` must be JSON objects. Approved by the owner on 16 Dec 2026. |
 | DB-09 | Defaults and check added by migration 0003 | `background_jobs.status` defaults to `queued`; `attempts` defaults to 0 and is ≥ 0. Approved by the owner on 16 Dec 2026. |
+| DB-10 | Auth token writes and extra checks in migration 0004 | §8.4 closed the token tables to the app but §8.5 listed only reads. Added: the five write functions in §8.5; the `auth_definer` owner policy; issuing an invite or reset token supersedes the user's earlier unused ones; `privacy_acknowledgements` is append-only (app INSERT and SELECT); `token_hash` exactly 32 bytes; `notice_version` 1–40 characters; refresh tokens also have a plain `user_id` FK, which covers Super Admin rows where the composite key is not checked. **Pending the owner's approval.** |

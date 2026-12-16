@@ -5,6 +5,8 @@ from sqlalchemy import Engine, text
 
 from tests.isolation.registry import (
     APPEND_ONLY_TABLES,
+    AUTH_FUNCTIONS,
+    NO_APP_ACCESS_TABLES,
     NO_RLS_TABLES,
     SPECIAL_POLICY_TABLES,
     TENANT_TABLES,
@@ -99,3 +101,39 @@ def test_app_role_grants_match_the_registry(owner_engine: Engine) -> None:
             else {"SELECT", "INSERT", "UPDATE", "DELETE"}
         )
         assert grants.get(name) == expected, f"{name}: hrflow_app has {grants.get(name)}"
+    for name in NO_APP_ACCESS_TABLES:
+        assert name not in grants, f"{name}: hrflow_app must have no grant"
+
+
+def test_owner_only_policies_apply_to_the_owner_role_only(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT tablename, roles::text[] FROM pg_policies
+                WHERE schemaname = 'public' AND policyname = 'auth_definer'
+            """)
+        ).all()
+    assert {row[0] for row in rows} == {"users"} | NO_APP_ACCESS_TABLES
+    assert all(row[1] == ["hrflow_owner"] for row in rows)
+
+
+def test_security_definer_functions_are_the_listed_auth_functions(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT p.proname,
+                       pg_get_userbyid(p.proowner),
+                       coalesce(p.proconfig, '{}'),
+                       has_function_privilege('hrflow_app', p.oid, 'EXECUTE'),
+                       has_function_privilege('hrflow_platform', p.oid, 'EXECUTE')
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid = p.pronamespace
+                WHERE n.nspname = 'public' AND p.prosecdef
+            """)
+        ).all()
+    assert {row[0] for row in rows} == AUTH_FUNCTIONS
+    for name, owner, config, app_can, platform_can in rows:
+        assert owner == "hrflow_owner", name
+        assert "search_path=pg_catalog, public, pg_temp" in config, f"{name}: {config}"
+        assert app_can, f"{name}: hrflow_app must be able to execute it"
+        assert not platform_can, f"{name}: only hrflow_app may execute it"
