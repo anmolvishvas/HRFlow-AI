@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # ARCHITECTURE §7.1, API §12. HS256 secret: at least 32 random bytes (A-05).
     jwt_secret: SecretStr
     access_token_ttl_min: int = Field(default=15, ge=1, le=60)
+    refresh_token_ttl_days: int = Field(default=7, ge=1, le=30)
 
     @field_validator("jwt_secret")
     @classmethod
@@ -57,6 +58,10 @@ class Settings(BaseSettings):
     @property
     def access_token_ttl(self) -> timedelta:
         return timedelta(minutes=self.access_token_ttl_min)
+
+    @property
+    def refresh_token_ttl(self) -> timedelta:
+        return timedelta(days=self.refresh_token_ttl_days)
 
     @property
     def docs_enabled(self) -> bool:

@@ -55,6 +55,17 @@ class Database:
             )
             yield session
 
+    @asynccontextmanager
+    async def pre_tenant_transaction(self) -> AsyncIterator[AsyncSession]:
+        """Open one transaction with no tenant context.
+
+        RLS shows no rows here. It exists only so login and token refresh can
+        call the SECURITY DEFINER auth functions (DATABASE §8.5) before the
+        organisation is known.
+        """
+        async with self._sessions() as session, session.begin():
+            yield session
+
     async def ping(self) -> None:
         async with self.engine.connect() as connection:
             await connection.execute(text("SELECT 1"))

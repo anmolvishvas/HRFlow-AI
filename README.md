@@ -99,6 +99,7 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `DB_POOL_SIZE` | no | Default 10 |
 | `JWT_SECRET` | yes | Access-token signing secret, at least 32 bytes (`openssl rand -base64 48`) |
 | `ACCESS_TOKEN_TTL_MIN` | no | Access-token lifetime in minutes, default 15 |
+| `REFRESH_TOKEN_TTL_DAYS` | no | Refresh-token lifetime in days, default 7 |
 
 The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variables are public by definition, and CI fails if one looks like a secret.
 
