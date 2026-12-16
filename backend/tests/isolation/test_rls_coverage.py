@@ -5,9 +5,10 @@ from sqlalchemy import Engine, text
 
 from tests.isolation.registry import (
     APPEND_ONLY_TABLES,
-    AUTH_FUNCTIONS,
+    DEFINER_FUNCTIONS,
     NO_APP_ACCESS_TABLES,
     NO_RLS_TABLES,
+    OWNER_POLICIES,
     SPECIAL_POLICY_TABLES,
     TENANT_TABLES,
 )
@@ -109,15 +110,22 @@ def test_owner_only_policies_apply_to_the_owner_role_only(owner_engine: Engine) 
     with owner_engine.connect() as connection:
         rows = connection.execute(
             text("""
-                SELECT tablename, roles::text[] FROM pg_policies
-                WHERE schemaname = 'public' AND policyname = 'auth_definer'
+                SELECT policyname, tablename, roles::text[], cmd FROM pg_policies
+                WHERE schemaname = 'public' AND 'hrflow_owner' = ANY (roles)
             """)
         ).all()
-    assert {row[0] for row in rows} == {"users"} | NO_APP_ACCESS_TABLES
-    assert all(row[1] == ["hrflow_owner"] for row in rows)
+    found: dict[str, set[str]] = {}
+    for policy, table, roles, command in rows:
+        assert policy in OWNER_POLICIES, f"{table}: unexpected owner policy {policy}"
+        assert roles == ["hrflow_owner"], f"{table}.{policy}: {roles}"
+        assert command == OWNER_POLICIES[policy][1], f"{table}.{policy}: {command}"
+        found.setdefault(policy, set()).add(table)
+    assert {name: frozenset(tables) for name, tables in found.items()} == {
+        name: tables for name, (tables, _) in OWNER_POLICIES.items()
+    }
 
 
-def test_security_definer_functions_are_the_listed_auth_functions(owner_engine: Engine) -> None:
+def test_security_definer_functions_are_the_listed_ones(owner_engine: Engine) -> None:
     with owner_engine.connect() as connection:
         rows = connection.execute(
             text("""
@@ -131,7 +139,7 @@ def test_security_definer_functions_are_the_listed_auth_functions(owner_engine: 
                 WHERE n.nspname = 'public' AND p.prosecdef
             """)
         ).all()
-    assert {row[0] for row in rows} == AUTH_FUNCTIONS
+    assert {row[0] for row in rows} == DEFINER_FUNCTIONS
     for name, owner, config, app_can, platform_can in rows:
         assert owner == "hrflow_owner", name
         assert "search_path=pg_catalog, public, pg_temp" in config, f"{name}: {config}"

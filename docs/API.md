@@ -848,7 +848,7 @@ There are no endpoints that edit or delete audit entries (FR-AUD-03).
 | Dependency | Failure | Behaviour |
 |---|---|---|
 | PostgreSQL | Unavailable | `503`; `/health/ready` fails; no partial writes (single transaction per request) |
-| Redis | Unavailable | **Fail closed** for login lockout and rate limits on auth endpoints (503). Permission cache falls back to the database. Other rate limits fail open with a logged warning. Jobs: the `background_jobs` row is committed with the change and enqueued after commit; if the enqueue fails, a periodic sweep re-enqueues `queued` rows. |
+| Redis | Unavailable | **Fail closed** for login lockout and rate limits on auth endpoints (503). Permission cache falls back to the database. Other rate limits fail open with a logged warning. Jobs: the `background_jobs` row is committed with the change and enqueued after commit; if the enqueue fails, a sweep in the worker re-enqueues rows still `queued` after 2 minutes, every minute (DATABASE §8.5, DB-11). |
 | Worker down | Jobs not processed | Requests still succeed with `202`. Jobs stay `queued` and the UI shows the queued state. The platform health endpoint shows queue depth. |
 | Object storage | Unavailable | `503 storage-unavailable` for uploads and downloads |
 | SMTP | Unavailable | Outbox retries; no user-facing failure |

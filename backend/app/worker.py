@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 
 import structlog
+from saq.job import CronJob
 from saq.types import Context, SettingsDict
 
 from app.core import jobs
@@ -102,12 +103,16 @@ def build_settings(settings: Settings, handlers: Mapping[str, JobHandler]) -> Se
                 last_attempt=not job.retryable,
             )
 
+    async def sweep(ctx: Context) -> None:
+        await jobs.redispatch_stale(deps.db, ctx["worker"].queue)
+
     async def shutdown(ctx: Context) -> None:
         await deps.db.dispose()
 
     return {
         "queue": jobs.create_queue(settings),
         "functions": [(jobs.RUN_JOB, run)],
+        "cron_jobs": [CronJob(sweep, cron=jobs.SWEEP_CRON)],
         "shutdown": shutdown,
         "dequeue_timeout": jobs.DEQUEUE_WAIT_S,
     }
