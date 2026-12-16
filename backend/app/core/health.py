@@ -6,19 +6,19 @@ import structlog
 from fastapi import APIRouter, Request
 
 from app.core.errors import ServiceUnavailable
-from app.core.routing import API_PREFIX
+from app.core.routing import API_PREFIX, PUBLIC, declare
 
 router = APIRouter(prefix=f"{API_PREFIX}/health", tags=["health"])
 
 READINESS_TIMEOUT_S = 3.0
 
 
-@router.get("/live")
+@router.get("/live", openapi_extra=declare(PUBLIC))
 async def live() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/ready")
+@router.get("/ready", openapi_extra=declare(PUBLIC))
 async def ready(request: Request) -> dict[str, str]:
     try:
         async with asyncio.timeout(READINESS_TIMEOUT_S):
