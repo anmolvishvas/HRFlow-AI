@@ -1,0 +1,117 @@
+"""HTTP routes for sign-in sessions (API §5.1).
+
+The refresh token lives only in an `HttpOnly; Secure; SameSite=Strict` cookie
+scoped to `/api/v1/auth` (ARCHITECTURE §7.1). The cookie-authenticated routes
+also require `X-Requested-With: HRFlow` and a same-origin `Origin` (API §2.8).
+"""
+
+from datetime import UTC, datetime
+from typing import Annotated
+
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+
+from app.core.config import Settings
+from app.core.errors import Forbidden, Unauthenticated
+from app.core.ratelimit import client_ip
+from app.core.routing import API_PREFIX, PUBLIC, declare
+from app.modules.auth import service
+from app.modules.auth.schemas import LoginRequest, TokenResponse
+from app.modules.auth.service import AuthDeps, ClientInfo, IssuedSession
+
+AUTH_PATH = f"{API_PREFIX}/auth"
+REFRESH_COOKIE = "hrflow_refresh"
+CSRF_HEADER = "X-Requested-With"
+CSRF_VALUE = "HRFlow"
+USER_AGENT_MAX = 300
+
+router = APIRouter(prefix=AUTH_PATH, tags=["auth"])
+
+
+def _deps(request: Request) -> AuthDeps:
+    state = request.app.state
+    return AuthDeps(db=state.db, redis=state.redis, settings=state.settings)
+
+
+def _client(request: Request) -> ClientInfo:
+    agent = request.headers.get("User-Agent")
+    return ClientInfo(ip=client_ip(request), user_agent=agent[:USER_AGENT_MAX] if agent else None)
+
+
+def _app_origin(settings: Settings) -> str:
+    url = settings.app_base_url
+    default_port = {"http": 80, "https": 443}.get(url.scheme)
+    port = f":{url.port}" if url.port and url.port != default_port else ""
+    return f"{url.scheme}://{url.host}{port}"
+
+
+def require_same_origin(request: Request) -> None:
+    """CSRF defence for the cookie-authenticated routes (ARCHITECTURE §7.1)."""
+    if request.headers.get(CSRF_HEADER) != CSRF_VALUE:
+        raise Forbidden
+    if request.headers.get("Origin") != _app_origin(request.app.state.settings):
+        raise Forbidden
+
+
+def _session_response(
+    response: Response, session: IssuedSession, settings: Settings
+) -> TokenResponse:
+    response.set_cookie(
+        REFRESH_COOKIE,
+        session.refresh_token,
+        max_age=int(settings.refresh_token_ttl.total_seconds()),
+        path=AUTH_PATH,
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return TokenResponse(access_token=session.access_token, expires_in=session.expires_in)
+
+
+@router.post("/login", openapi_extra=declare(PUBLIC))
+async def login(body: LoginRequest, request: Request, response: Response) -> TokenResponse:
+    deps = _deps(request)
+    session = await service.login(
+        deps,
+        email=body.email,
+        password=body.password,
+        client=_client(request),
+        now=datetime.now(UTC),
+    )
+    return _session_response(response, session, deps.settings)
+
+
+@router.post(
+    "/refresh",
+    dependencies=[Depends(require_same_origin)],
+    openapi_extra=declare(PUBLIC),
+)
+async def refresh(
+    request: Request,
+    response: Response,
+    refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE)] = None,
+) -> TokenResponse:
+    deps = _deps(request)
+    if not refresh_token:
+        raise Unauthenticated
+    session = await service.refresh(
+        deps, refresh_token=refresh_token, client=_client(request), now=datetime.now(UTC)
+    )
+    return _session_response(response, session, deps.settings)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(require_same_origin)],
+    openapi_extra=declare(PUBLIC),
+)
+async def logout(
+    request: Request,
+    response: Response,
+    refresh_token: Annotated[str | None, Cookie(alias=REFRESH_COOKIE)] = None,
+) -> None:
+    await service.logout(_deps(request), refresh_token=refresh_token, client=_client(request))
+    response.delete_cookie(
+        REFRESH_COOKIE, path=AUTH_PATH, secure=True, httponly=True, samesite="strict"
+    )
