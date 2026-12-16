@@ -60,6 +60,7 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 | http://localhost:5173 | Web app (Vite dev server; proxies `/api` to the API) |
 | http://localhost:8000/api/v1/docs | API documentation (OpenAPI; local and staging only) |
 | http://localhost:8000/api/v1/health/ready | Readiness (database and Redis) |
+| http://localhost:8025 | Mailpit: every email the app sends locally |
 
 `make up` starts the same stack in the background and waits until it is healthy; `make down` stops it.
 
@@ -100,6 +101,10 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `JWT_SECRET` | yes | Access-token signing secret, at least 32 bytes (`openssl rand -base64 48`) |
 | `ACCESS_TOKEN_TTL_MIN` | no | Access-token lifetime in minutes, default 15 |
 | `REFRESH_TOKEN_TTL_DAYS` | no | Refresh-token lifetime in days, default 7 |
+| `SMTP_HOST`, `SMTP_PORT` | yes | SMTP relay (Mailpit locally: `localhost`, `1025`) |
+| `SMTP_SECURITY` | no | `starttls` (default), `tls`, or `none` (Mailpit; refused in staging and production) |
+| `SMTP_USERNAME`, `SMTP_PASSWORD` | no | SMTP login, if the relay needs one |
+| `EMAIL_FROM` | yes | Sender address, for example `"HRFlow AI <no-reply@example.com>"` (quote it in `.env`) |
 
 The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variables are public by definition, and CI fails if one looks like a secret.
 

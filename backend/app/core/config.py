@@ -9,7 +9,15 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, Field, PostgresDsn, RedisDsn, SecretStr, field_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,6 +33,13 @@ class LogLevel(StrEnum):
     INFO = "INFO"
     WARNING = "WARNING"
     ERROR = "ERROR"
+
+
+class SmtpSecurity(StrEnum):
+    STARTTLS = "starttls"
+    TLS = "tls"
+    # Plain SMTP, for Mailpit in local development and tests only.
+    NONE = "none"
 
 
 class Settings(BaseSettings):
@@ -48,12 +63,29 @@ class Settings(BaseSettings):
     access_token_ttl_min: int = Field(default=15, ge=1, le=60)
     refresh_token_ttl_days: int = Field(default=7, ge=1, le=30)
 
+    # API §9.4, §12: any SMTP relay (API-07); Mailpit locally.
+    smtp_host: str = Field(min_length=1)
+    smtp_port: int = Field(ge=1, le=65535)
+    smtp_security: SmtpSecurity = SmtpSecurity.STARTTLS
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    email_from: str = Field(min_length=3, max_length=254)
+
     @field_validator("jwt_secret")
     @classmethod
     def _jwt_secret_is_long_enough(cls, value: SecretStr) -> SecretStr:
         if len(value.get_secret_value().encode("utf-8")) < 32:
             raise ValueError("JWT_SECRET must be at least 32 bytes")
         return value
+
+    @model_validator(mode="after")
+    def _smtp_is_encrypted_outside_development(self) -> "Settings":
+        if self.smtp_security is SmtpSecurity.NONE and self.app_env in (
+            AppEnv.STAGING,
+            AppEnv.PRODUCTION,
+        ):
+            raise ValueError("SMTP_SECURITY=none is allowed only in local and test")
+        return self
 
     @property
     def access_token_ttl(self) -> timedelta:

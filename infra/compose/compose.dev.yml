@@ -11,6 +11,11 @@ x-backend-env: &backend-env
   JWT_SECRET: ${JWT_SECRET}
   ACCESS_TOKEN_TTL_MIN: ${ACCESS_TOKEN_TTL_MIN:-15}
   REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:-7}
+  # Mailpit catches every email locally (API-07).
+  SMTP_HOST: mailpit
+  SMTP_PORT: "1025"
+  SMTP_SECURITY: none
+  EMAIL_FROM: ${EMAIL_FROM:-HRFlow AI <no-reply@hrflow.local>}
 
 services:
   postgres:
@@ -51,6 +56,13 @@ services:
       redis:
         condition: service_healthy
 
+  # Local SMTP server with a web inbox at http://localhost:8025 (API §9.4).
+  mailpit:
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
   # Background jobs (ARCHITECTURE §10.9). Restart it after changing job code.
   worker:
     build:
@@ -65,6 +77,8 @@ services:
         condition: service_completed_successfully
       redis:
         condition: service_healthy
+      mailpit:
+        condition: service_started
 
   web:
     image: node:22-alpine

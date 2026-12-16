@@ -37,6 +37,10 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      # SMTP server for the email sender tests (API §9.4).
+      mailpit:
+        image: axllent/mailpit:v1.29
+        ports: ["1025:1025", "8025:8025"]
     env:
       APP_ENV: test
       APP_BASE_URL: http://localhost:5173
@@ -46,6 +50,10 @@ jobs:
       REDIS_URL: redis://localhost:6379/0
       # Test-only signing secret; not used anywhere real.
       JWT_SECRET: ci-only-jwt-secret-not-used-anywhere-real-0123456789
+      SMTP_HOST: localhost
+      SMTP_PORT: "1025"
+      SMTP_SECURITY: none
+      EMAIL_FROM: HRFlow AI <no-reply@example.test>
     steps:
       - uses: actions/checkout@v4
       - name: Create database roles (same script as local Docker)

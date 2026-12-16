@@ -688,8 +688,8 @@ Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public).
 | Protocol | SMTP with STARTTLS or TLS to a transactional email provider `[ASSUMPTION]` (provider chosen at deployment; any SMTP relay works; Mailpit locally) |
 | Path | Services insert into `email_outbox` **in the same transaction** as the change. The worker job `send_email_outbox` sends. Nothing is sent synchronously from a request. |
 | Templates | `invite`, `password_reset`, `approval_request`, `decision`, `payslip_published`, `welcome` (agent action) |
-| Content rule | No Restricted data and no salary figures in email. Payslip emails contain a link to log in, not the payslip. |
-| Retry | Up to 5 attempts with exponential backoff (1, 5, 15, 60, 240 min), then `failed`. Failures are visible to OA/HR in the email log. |
+| Content rule | No Restricted data and no salary figures in email. Payslip emails contain a link to log in, not the payslip. Template parameters are cleared from the outbox once the email is sent or has finally failed, so links carrying tokens do not stay in the database `[API-12]`. |
+| Retry | Up to 5 attempts, waiting 1, 5, 15 and 60 minutes between them, then `failed` `[API-11]`. A permanent SMTP rejection (5xx) or a template problem fails at once. A send interrupted by a worker stop is retried after a 5-minute lease and counts as an attempt. Failures are visible to OA/HR in the email log, with a summary that holds no address and no server reply text. |
 | Delivery semantics | At-least-once: a crash between SMTP acceptance and the status update can cause one duplicate. This is acceptable for notifications. Each message has a stable `Message-ID` from `outbox_id`, so mail clients can deduplicate. |
 | Bounces | Not processed in the MVP (no inbound webhook) |
 
@@ -820,7 +820,7 @@ There are no endpoints that edit or delete audit entries (FR-AUD-03).
 | Storage | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` | ✔ | |
 | | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | ✔ | |
 | | `SIGNED_URL_TTL_SEC` | | Default 300 |
-| Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM` | ✔ | |
+| Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SECURITY`, `EMAIL_FROM` | ✔ (username and password optional) | `SMTP_SECURITY` is `starttls` (default), `tls`, or `none`; `none` (Mailpit) is refused in staging and production |
 | AI | `ANTHROPIC_API_KEY` | ✔ (if any feature routes to Claude) | |
 | | `GEMINI_API_KEY` | ✔ | Required for embeddings |
 | | `AI_ROUTING_OVERRIDES` | | Optional JSON: per-feature provider and model overrides (validated against known feature keys) |
@@ -909,3 +909,5 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. Approved by the owner on 16 Dec 2026. |
 | API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. Approved by the owner on 16 Dec 2026. |
 | API-10 | Login response body and login-failure auditing (§5.1, §11.3) | Login and refresh return `{access_token, token_type: "bearer", expires_in}`. Login failures are audited for existing tenant users; failures for unknown emails are logged without the email. Approved by the owner on 16 Dec 2026. |
+| API-11 | Email retry schedule (§9.4) | §9.4 listed five waits (1, 5, 15, 60, 240 min) for at most 5 attempts, which only need four. Chosen: 5 attempts with waits of 1, 5, 15 and 60 min. **Pending the owner's approval.** |
+| API-12 | Email parameters after delivery (§9.4) | Invite and reset emails carry a token in their link, and the outbox stores parameters as plain JSON. The sender clears `template_params` once an email is sent or has finally failed. Encrypting them is left until field encryption exists. **Pending the owner's approval.** |

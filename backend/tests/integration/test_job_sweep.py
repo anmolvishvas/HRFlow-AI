@@ -164,7 +164,7 @@ async def test_the_worker_runs_the_sweep_every_minute(
     age(app_engine, job)
     config = build_settings(settings, {})
     worker = Worker(config["queue"], config["functions"], cron_jobs=config["cron_jobs"])
-    [cron] = config["cron_jobs"]
+    [cron] = [c for c in config["cron_jobs"] if c.function.__name__ == "sweep"]
 
     try:
         assert cron.cron == "* * * * *"
