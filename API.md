@@ -1,6 +1,6 @@
 # HRFlow AI — API Design (API.md)
 
-> **Status:** Draft v0.1. Awaiting owner approval (see §16).
+> **Status:** v0.2. All decisions in §16 (API-01 to API-07) approved as recommended (16 Dec 2026).
 > **Date:** 16 Dec 2026
 > **Sources of truth:** `PRD.md` (scope, roles §14, approval points §8), `ARCHITECTURE.md` (§7 auth, §9 API conventions, §10 AI, §11 environment, §13 errors) and `DATABASE.md` (tables, RLS, retention). This document defines **every HTTP endpoint the MVP needs** and every external integration. Where it differs from the abridged resource map in ARCHITECTURE §9.2, this document wins and the change is listed in §16.
 
@@ -15,7 +15,7 @@
   - `[MVP]` = built for submission (the default; untagged endpoints are MVP).
   - `[SHOULD]` = built if time allows (matches PRD SHOULD items).
   - `[FUTURE]` = documented only, not to be built.
-- **Decisions.** `[DECISION API-xx]` = needs owner approval (§16). `[ASSUMPTION]` = not yet verified.
+- **Decisions.** `[API-xx]` = refers to an approved decision in §16. `[ASSUMPTION]` = not yet verified.
 - **Roles** in the permission columns:
 
   | Code | Role |
@@ -97,7 +97,7 @@ There is **no public or third-party API** in the MVP. The REST API exists for th
 - Consequential records return a `version` integer. These are employees, leave requests, regularisations, timesheets, change requests, payroll runs, applications, reviews, agent runs and proposed actions.
 - `PATCH` requests and state commands on them **must** send `version` in the body. A stale version returns `409 conflict`, and the UI shows the reload callout (DESIGN §9).
 
-### 2.4 Idempotency `[DECISION API-04]`
+### 2.4 Idempotency `[API-04]`
 
 Retrying a request must never apply its effect twice. The MVP uses three mechanisms instead of a generic `Idempotency-Key` store:
 
@@ -256,7 +256,7 @@ Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / 
 | `GET /employees/{id}` | Employee profile, shaped by role | HR, OA (R), MG (T), EM (O), others (directory view) | FR-EMP-06 |
 | `PATCH /employees/{id}` | Update job or personal fields `{…, version}` | HR. EM (O): contact and emergency fields only | Job attribute changes write `employee_job_history` with `change_reason`. Manager changes are checked for cycles (FR-EMP-05). |
 | `POST /employees/{id}/status` | Lifecycle transition `{status: active|notice|exited, exit_date?, exit_reason?, version}` | HR | FR-EMP-04, H1. Only valid transitions are allowed. Exiting deactivates the user. Audited. |
-| `POST /employees/{id}/sensitive/{field}/reveal` | Return one Restricted value in plain text | HR, EM (O) | **`Cache-Control: no-store`**. `field` ∈ `pan, uan, esi_number, bank_account, bank_ifsc, date_of_birth, personal_address, emergency_contact`. Audited as `employee.sensitive.reveal`. Rate-limited (§8). `[DECISION API-02]` |
+| `POST /employees/{id}/sensitive/{field}/reveal` | Return one Restricted value in plain text | HR, EM (O) | **`Cache-Control: no-store`**. `field` ∈ `pan, uan, esi_number, bank_account, bank_ifsc, date_of_birth, personal_address, emergency_contact`. Audited as `employee.sensitive.reveal`. Rate-limited (§8). `[API-02]` |
 | `PATCH /employees/{id}/sensitive` | Set Restricted fields directly | HR | Audited with "changed" markers only |
 | `GET /employees/{id}/job-history` | Job history | HR, OA (R), MG (T) | |
 | `GET /employees/{id}/documents` · `POST` (multipart) | List and upload employee documents `{category, title, visibility, expires_on?}` | HR (F), EM (O, `hr_and_employee` only, read) | FR-EMP-10 |
@@ -302,7 +302,7 @@ Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / 
 
 ### 5.4 Module 4 — Recruitment and ATS
 
-`[DECISION API-01]` Job openings live at `/job-openings` (not `/jobs`), because `/jobs/{id}` is the background-job resource (§2.5).
+`[API-01]` Job openings live at `/job-openings` (not `/jobs`), because `/jobs/{id}` is the background-job resource (§2.5).
 
 | Method + path | Purpose | Roles | Notes |
 |---|---|---|---|
@@ -507,7 +507,7 @@ There is no endpoint that writes employment data based on a score. Scoring runs 
 
 ## 7. Streaming, uploads and asynchronous status
 
-### 7.1 SSE transport rules `[DECISION API-03]`
+### 7.1 SSE transport rules `[API-03]`
 
 - **Transport:** `text/event-stream`, consumed with `fetch()` streaming in the SPA, **not** `EventSource`.
   - `EventSource` cannot send an `Authorization` header and only supports `GET`.
@@ -603,8 +603,8 @@ Decisions use each item's own command endpoint. The inbox is read-only (from the
 
 | Risk | Guard |
 |---|---|
-| Two runs for the same hire | One active run per `(subject_type, subject_id)`. The service checks this, backed by a partial unique index (to add to DATABASE.md, `[DECISION API-04]`). |
-| Graph node retried after a crash | Nodes only write run state and proposals. Proposals are upserted by `(agent_run_id, action_type, payload key)`, so a re-run node replaces rather than duplicates. |
+| Two runs for the same hire | One active run per `(subject_type, subject_id)`. The service checks this, backed by a partial unique index on `agent_runs` (DATABASE.md v0.3, `[API-04]`). |
+| Graph node retried after a crash | Nodes only write run state and proposals. Proposals are upserted by `(agent_run_id, proposal_key)` (unique in DATABASE.md), so a re-run node replaces rather than duplicates. |
 | Resume job enqueued twice | The job key is `run_id`, and the conditional status claim `waiting_for_approval → executing` lets only one worker proceed |
 | Action executed twice | The worker claims each action with a conditional update (`status IN (approved, edited) AND executed_at IS NULL`). The domain write, `executed_at` and the audit entry are committed **in one transaction**. A retry skips executed actions. |
 | Duplicate email | `send_email` inserts into `email_outbox` in that same transaction, so there is exactly one outbox row per action. The SMTP sender is at-least-once (§9.4). |
@@ -885,14 +885,16 @@ There are no endpoints that edit or delete audit entries (FR-AUD-03).
 
 ---
 
-## 16. Decisions needing your approval
+## 16. Decisions
 
-| ID | Decision | Recommendation |
+All approved as recommended by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
 | API-01 | Job openings path | Use `/job-openings`. `/jobs` stays the background-job resource (ARCHITECTURE §9.2 used `/jobs` for both; that collides). |
 | API-02 | Command syntax for reveal | `POST …/sensitive/{field}/reveal`, matching every other command sub-resource, instead of the `:reveal` suffix in ARCHITECTURE §7.2 |
 | API-03 | Streaming transport | SSE over `fetch()` for both the Copilot and agent runs; no tokens in URLs; a polling fallback for agent runs. WebSockets are not needed. |
-| API-04 | Idempotency approach | State-machine commands, unique constraints and job keys instead of a generic `Idempotency-Key` store. **Requires one DATABASE.md addition:** a partial unique index on `agent_runs (organisation_id, subject_type, subject_id) WHERE status IN ('running','waiting_for_approval','executing')`, and a uniqueness key for proposals per run. |
+| API-04 | Idempotency approach | State-machine commands, unique constraints and job keys instead of a generic `Idempotency-Key` store. **Applied in DATABASE.md v0.3:** a partial unique index on `agent_runs (organisation_id, subject_type, subject_id) WHERE status IN ('running','waiting_for_approval','executing')`, and `proposed_actions.proposal_key`, unique per run. |
 | API-05 | Rate-limit values (§8) | Approve as starting values; tune from logs after the 30 Jan review |
 | API-06 | No webhooks in the MVP | Confirm (no integration in scope) |
 | API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |

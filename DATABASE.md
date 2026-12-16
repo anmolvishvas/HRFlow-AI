@@ -1,6 +1,6 @@
 # HRFlow AI — Database Design (DATABASE.md)
 
-> **Status:** v0.2. All decisions in §15 (DB-01 to DB-07) approved as recommended (16 Dec 2026).
+> **Status:** v0.3. All decisions in §15 (DB-01 to DB-07) approved as recommended (16 Dec 2026). v0.3 adds the agent duplicate guards required by API.md decision API-04.
 > **Date:** 16 Dec 2026
 > **Sources of truth:** `PRD.md` (scope, roles, data classes) and `ARCHITECTURE.md` (stack, tenancy, AI pipeline). This document is the **data model, the data dictionary and the source for the academic ER diagrams**.
 
@@ -1228,6 +1228,7 @@ Progress is **computed** as (current − start) / (target − start), clamped to
 | initiated_by | uuid | N | → users | |
 | subject_type | text | N | `application`, `employee` | |
 | subject_id | uuid | N | Polymorphic reference (checked in the service) | |
+| | | | **Partial UNIQUE (organisation_id, subject_type, subject_id) WHERE status IN ('running','waiting_for_approval','executing')**: one active run per subject (API-04) | |
 | langgraph_thread_id | text | N | UNIQUE; equal to `id` as text (ARCHITECTURE §10.5) | |
 | node_count, tool_call_count | integer | N | Guardrails: ≤ 12 and ≤ 10 (CHECK) | |
 | input_tokens, output_tokens | integer | N | Per-run totals | |
@@ -1258,6 +1259,7 @@ Progress is **computed** as (current − start) / (target − start), clamped to
 | [T] [V] | | | | |
 | agent_run_id | uuid | N | → agent_runs | |
 | action_type | text | N | `create_employee`, `assign_leave_policy`, `assign_course`, `create_checklist`, `send_email` | |
+| proposal_key | text | N | Stable key per proposal, e.g. `assign_course:<course_id>`, `send_email:welcome`. **UNIQUE (agent_run_id, proposal_key)**: a re-run node upserts instead of duplicating (API-04) | |
 | payload | jsonb | N | As proposed by the agent; validated per type (`ProposedPayload`) | C |
 | edited_payload | jsonb | Y | Human edit. **When present, this is what executes.** | C |
 | rationale | text | N | AI-written, labelled in the UI | |
