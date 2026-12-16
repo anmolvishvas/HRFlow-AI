@@ -1,0 +1,150 @@
+"""The signed-in caller (ARCHITECTURE §7.2; API §3.2 steps 2, 3 and 5).
+
+`current_user` verifies the bearer token, then loads the user's status, token
+version and roles, and the organisation's status. These come from a Redis cache
+(60 s) when present, otherwise from the database, so a deactivation or role
+change takes effect within 60 s (FR-AUTH-09). The cache holds IDs, statuses and
+role names only.
+
+Super Admin sessions (tokens without `org`) are rejected until the platform
+module provides their lookup.
+"""
+
+import json
+import uuid
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+import structlog
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
+from redis.exceptions import RedisError
+from sqlalchemy import text
+
+from app.core.db import Database
+from app.core.errors import Unauthenticated
+from app.core.permissions import Role
+from app.core.security import decode_access_token
+from app.core.tenancy import TenantContext
+
+PRINCIPAL_CACHE_TTL_S = 60
+
+_bearer = HTTPBearer(auto_error=False)
+_log = structlog.get_logger("auth")
+
+_LOAD_STATE = text("""
+    SELECT u.status, u.token_version, o.status AS organisation_status,
+           coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles
+    FROM users u
+    JOIN organisations o ON o.id = u.organisation_id
+    LEFT JOIN user_roles r ON r.user_id = u.id
+    WHERE u.id = :user_id
+    GROUP BY u.status, u.token_version, o.status
+""")
+
+
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """The authenticated user of a tenant. Roles come from the database, never the token."""
+
+    user_id: uuid.UUID
+    organisation_id: uuid.UUID
+    roles: frozenset[Role]
+
+    @property
+    def tenant_context(self) -> TenantContext:
+        return TenantContext(organisation_id=self.organisation_id, user_id=self.user_id)
+
+
+@dataclass(frozen=True, slots=True)
+class _UserState:
+    status: str
+    token_version: int
+    organisation_status: str
+    roles: tuple[str, ...]
+
+
+def _cache_key(context: TenantContext) -> str:
+    return f"auth:principal:{context.organisation_id}:{context.user_id}"
+
+
+async def _cached_state(redis: Redis, context: TenantContext) -> _UserState | None:
+    # API §13: if Redis is unavailable, the permission cache falls back to the database.
+    try:
+        raw = await redis.get(_cache_key(context))
+    except RedisError:
+        _log.warning("principal_cache_unavailable")
+        return None
+    if raw is None:
+        return None
+    data: dict[str, Any] = json.loads(raw)
+    return _UserState(
+        data["status"], data["token_version"], data["organisation_status"], tuple(data["roles"])
+    )
+
+
+async def _store_state(redis: Redis, context: TenantContext, state: _UserState) -> None:
+    payload = {
+        "status": state.status,
+        "token_version": state.token_version,
+        "organisation_status": state.organisation_status,
+        "roles": list(state.roles),
+    }
+    try:
+        await redis.set(_cache_key(context), json.dumps(payload), ex=PRINCIPAL_CACHE_TTL_S)
+    except RedisError:
+        _log.warning("principal_cache_unavailable")
+
+
+async def _load_state(db: Database, context: TenantContext) -> _UserState | None:
+    # Runs inside the token's organisation, so RLS hides a user of any other
+    # organisation and a forged `org` claim finds nothing.
+    async with db.transaction(context) as session:
+        row = (await session.execute(_LOAD_STATE, {"user_id": context.user_id})).one_or_none()
+    if row is None:
+        return None
+    return _UserState(row.status, row.token_version, row.organisation_status, tuple(row.roles))
+
+
+async def current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> Principal:
+    """Authenticate the request or raise `Unauthenticated` (401), never saying why."""
+    if credentials is None:
+        raise Unauthenticated
+    settings = request.app.state.settings
+    claims = decode_access_token(
+        credentials.credentials, secret=settings.jwt_secret.get_secret_value()
+    )
+    if claims.organisation_id is None:
+        raise Unauthenticated
+
+    context = TenantContext(organisation_id=claims.organisation_id, user_id=claims.user_id)
+    redis: Redis = request.app.state.redis
+    state = await _cached_state(redis, context)
+    if state is None:
+        state = await _load_state(request.app.state.db, context)
+        if state is None:
+            raise Unauthenticated
+        await _store_state(redis, context, state)
+
+    if (
+        state.status != "active"
+        or state.organisation_status != "active"
+        or state.token_version != claims.token_version
+    ):
+        raise Unauthenticated
+
+    structlog.contextvars.bind_contextvars(
+        user_id=str(claims.user_id), org_id=str(claims.organisation_id)
+    )
+    return Principal(
+        user_id=claims.user_id,
+        organisation_id=claims.organisation_id,
+        roles=frozenset(Role(role) for role in state.roles),
+    )
+
+
+CurrentUser = Annotated[Principal, Depends(current_user)]

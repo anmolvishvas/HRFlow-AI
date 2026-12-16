@@ -1,0 +1,116 @@
+"""Permission registry and checks (ARCHITECTURE §7.2, API §3.3, PRD §14).
+
+- Permissions are `<module>.<resource>.<action>` strings, each with the scopes it
+  may be granted at.
+- Roles map to permissions at specific scopes, following the PRD §14 matrix. A
+  user's permissions are the union over their roles.
+- Rows of the matrix are added with the module that builds the matching endpoints.
+  Phase 3 registers the auth and platform rows; other modules add theirs.
+- The server checks permissions in services with `require`. The frontend's copy
+  (from `/me`) is for display only.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+
+from app.core.errors import Forbidden
+
+
+class Scope(StrEnum):
+    OWN = "own"
+    TEAM = "team"
+    ORG = "org"
+    PLATFORM = "platform"
+
+
+class Role(StrEnum):
+    """Tenant roles match `user_roles.role` (DATABASE §5.1). Super Admin is not stored
+    as a role: it is derived from `users.is_platform_admin`."""
+
+    SUPER_ADMIN = "super_admin"
+    ORG_ADMIN = "org_admin"
+    HR_MANAGER = "hr_manager"
+    RECRUITER = "recruiter"
+    MANAGER = "manager"
+    EMPLOYEE = "employee"
+
+
+TENANT_ROLES: frozenset[Role] = frozenset(Role) - {Role.SUPER_ADMIN}
+
+
+@dataclass(frozen=True, slots=True)
+class Permission:
+    key: str
+    scopes: frozenset[Scope]
+
+
+def _permission(key: str, *scopes: Scope) -> Permission:
+    return Permission(key, frozenset(scopes))
+
+
+# PRD §14: "Manage tenants".
+PLATFORM_TENANT_MANAGE = _permission("platform.tenant.manage", Scope.PLATFORM)
+# PRD §14: "Users and role assignment" (OA full, HR read); API §5.1.
+AUTH_USER_READ = _permission("auth.user.read", Scope.ORG)
+AUTH_USER_MANAGE = _permission("auth.user.manage", Scope.ORG)
+# API §5.1: resending an invite is open to OA and HR (HR invites employees).
+AUTH_INVITE_RESEND = _permission("auth.invite.resend", Scope.ORG)
+
+PERMISSIONS: Mapping[str, Permission] = {
+    p.key: p for p in (PLATFORM_TENANT_MANAGE, AUTH_USER_READ, AUTH_USER_MANAGE, AUTH_INVITE_RESEND)
+}
+
+ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
+    Role.SUPER_ADMIN: {PLATFORM_TENANT_MANAGE: frozenset({Scope.PLATFORM})},
+    Role.ORG_ADMIN: {
+        AUTH_USER_READ: frozenset({Scope.ORG}),
+        AUTH_USER_MANAGE: frozenset({Scope.ORG}),
+        AUTH_INVITE_RESEND: frozenset({Scope.ORG}),
+    },
+    Role.HR_MANAGER: {
+        AUTH_USER_READ: frozenset({Scope.ORG}),
+        AUTH_INVITE_RESEND: frozenset({Scope.ORG}),
+    },
+    Role.RECRUITER: {},
+    Role.MANAGER: {},
+    Role.EMPLOYEE: {},
+}
+
+
+def effective_permissions(roles: Iterable[Role]) -> dict[str, frozenset[Scope]]:
+    """Union of the roles' grants: permission key -> scopes (for checks and `/me`)."""
+    result: dict[str, frozenset[Scope]] = {}
+    for role in roles:
+        for permission, scopes in ROLE_GRANTS[role].items():
+            result[permission.key] = result.get(permission.key, frozenset()) | scopes
+    return result
+
+
+def scope_covers(granted: Scope, needed: Scope) -> bool:
+    """Whether a grant at `granted` scope allows an action needing `needed` scope.
+
+    Organisation scope includes a user's team and their own records. Team scope does
+    not include "own": a manager's own records need an explicit own-scope grant.
+    """
+    if granted is needed:
+        return True
+    return granted is Scope.ORG and needed in (Scope.TEAM, Scope.OWN)
+
+
+def has_permission(roles: Iterable[Role], permission: Permission, scope: Scope) -> bool:
+    granted = effective_permissions(roles).get(permission.key, frozenset())
+    return any(scope_covers(g, scope) for g in granted)
+
+
+def require(roles: Iterable[Role], permission: Permission, scope: Scope) -> None:
+    """Raise `Forbidden` unless the roles grant `permission` at `scope` (API §3.2 step 6).
+
+    The caller decides `scope` from the target: `own` for the user's own records,
+    `team` for their reporting tree, `org` otherwise. Whether a target is in the
+    team is resolved by the calling service.
+    """
+    if scope not in permission.scopes:
+        raise ValueError(f"{permission.key} is never granted at scope {scope}")
+    if not has_permission(roles, permission, scope):
+        raise Forbidden

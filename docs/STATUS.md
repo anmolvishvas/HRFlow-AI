@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 3, part 2: auth tables and functions).
+> **Last updated:** 16 Dec 2026 (Phase 3, part 3: permissions and current user).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -35,10 +35,10 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-AUTH-03 | Logout revokes the refresh token server-side | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | Database functions revoke a token family or all of a user's tokens. No logout endpoint yet. |
 | FR-AUTH-04 | Invitation flow: a single-use, expiring (72 h) tokenised link sent by email; the user sets a password on fi… | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | `user_tokens` table with database functions to issue (superseding earlier links), validate and consume a token exactly once. No invite service, email or endpoints yet. |
 | FR-AUTH-05 | Password reset via a single-use, expiring (30 min) link | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | Same `user_tokens` functions as FR-AUTH-04, purpose `password_reset`. No reset service, email or endpoints yet. |
-| FR-AUTH-06 | RBAC: permission strings mapped to roles, with data scope (own/team/org/platform) enforced in a server-side… | MUST | Proposed | — | |
-| FR-AUTH-07 | Tenant context comes from the authenticated token, never from client-supplied IDs | MUST | Proposed | — | |
+| FR-AUTH-06 | RBAC: permission strings mapped to roles, with data scope (own/team/org/platform) enforced in a server-side… | MUST | Partial | `backend/tests/unit/test_permissions.py`, `backend/tests/unit/test_route_permissions.py` | Permission registry with scopes, role grants for the Phase 3 rows of PRD §14 (users and roles, invites, tenants), `require(...)`, and a test that fails if any route lacks a permission declaration (API-08). Other modules' rows are added with their endpoints. Team-scope target resolution (reporting tree) arrives with employees in Phase 4. No endpoint uses `require` yet. |
+| FR-AUTH-07 | Tenant context comes from the authenticated token, never from client-supplied IDs | MUST | Partial | `backend/tests/integration/test_current_user.py` | `current_user` takes the organisation only from the verified token and loads the user inside that organisation's tenant context, so a token naming another organisation is rejected. No endpoints use it yet. |
 | FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Proposed | — | |
-| FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Proposed | — | |
+| FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Partial | `backend/tests/integration/test_current_user.py` | Every request checks user status, organisation status and token version from a 60 s Redis cache (database fallback if Redis is down), so deactivation takes effect within 60 s. Nothing yet bumps `token_version` or deactivates users (endpoints pending). |
 | FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Proposed | — | |
 | FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Proposed | — | |
 | FR-AUTH-12 | TOTP-based two-factor authentication, optional per user and enforceable per role | COULD | Proposed | — | |
@@ -280,10 +280,12 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 ## Known limitations
 
-- Only the project foundation exists; every functional requirement above is design only.
+- No functional endpoints exist yet. Requirements marked Partial have database tables or core building blocks only; everything else is design only.
+- Super Admin sign-in is not supported yet: `current_user` rejects tokens without an organisation until the platform module adds the Super Admin lookup.
 - `pnpm audit` reports 4 moderate-severity advisories in development dependencies (CI fails only on high or critical); to be reviewed when dependencies are next upgraded.
 
 ## Open decisions
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
+- API **API-08**: route access declarations and scope coverage (pending the owner's approval).
