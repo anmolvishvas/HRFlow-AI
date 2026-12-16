@@ -49,7 +49,11 @@ An independent MCA Semester 4 Major Project (Parul University), built as a serio
 make dev
 ```
 
-On first run this creates `.env` from `.env.example` (local placeholder values only) and starts Postgres 17 + pgvector, Redis, the API (hot reload) and the web dev server.
+On first run this creates `.env` from `.env.example` (local placeholder values only) and starts Postgres 17 + pgvector, Redis, the API (hot reload) and the web dev server. Before the API starts, a one-off `migrate` job applies the database migrations as the owner role.
+
+On a fresh database volume, `infra/postgres/init` creates the three database roles (`hrflow_owner` for migrations, `hrflow_app` for the API, `hrflow_platform` for Super Admin queries), the `hrflow` and `hrflow_test` databases, and the extensions.
+
+> **Upgrading from Phase 1:** the database roles are created only on a fresh volume, and `.env.example` gained new variables. Run `make db-reset`, replace `.env` with a new copy of `.env.example`, then `make dev`. This deletes local data (there is none yet).
 
 | URL | What |
 |---|---|
@@ -65,11 +69,13 @@ On first run this creates `.env` from `.env.example` (local placeholder values o
 |---|---|
 | `make dev` / `make up` / `make down` / `make logs` | Run, start in background, stop, follow logs |
 | `make services` | Start only Postgres and Redis (for running tests on the host) |
+| `make migrate` | Apply database migrations (also runs automatically before the API starts) |
+| `make db-reset` | Delete the local database volume; the next `make dev` recreates it |
 | `make install` | Install backend (uv) and frontend (pnpm) dependencies on the host |
 | `make lint` | Ruff (lint and format check), ESLint, Prettier check |
 | `make format` | Apply Ruff and Prettier formatting |
 | `make type` | mypy `--strict`, vue-tsc |
-| `make test` | pytest (against real Postgres and Redis) and Vitest |
+| `make test` | pytest (against real Postgres and Redis, in the `hrflow_test` database) and Vitest |
 | `make check` | Everything CI runs: lint, type, test |
 
 ### Environment variables
@@ -82,9 +88,13 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `APP_BASE_URL` | yes | Public origin of the web app |
 | `LOG_LEVEL` | no | Default `INFO` |
 | `API_DOCS_ENABLED` | no | Default true except in production |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | yes (Compose) | Local database |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | yes (Compose) | Container superuser and database name; used only by `infra/postgres/init` |
+| `DB_OWNER_PASSWORD`, `DB_APP_PASSWORD`, `DB_PLATFORM_PASSWORD` | yes (Compose) | Passwords for the three database roles |
 | `REDIS_PASSWORD` | yes (Compose) | Local Redis password |
-| `DATABASE_URL`, `REDIS_URL` | yes | Backend connections (Compose overrides the host names inside containers) |
+| `DATABASE_URL` | yes | App role connection (Compose overrides the host name inside containers) |
+| `DATABASE_MIGRATION_URL` | migrations only | Owner role; given only to the `migrate` job, never to the API |
+| `DATABASE_PLATFORM_URL` | tests (API later) | Platform role |
+| `REDIS_URL` | yes | Redis connection |
 | `DB_POOL_SIZE` | no | Default 10 |
 
 The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variables are public by definition, and CI fails if one looks like a secret.
@@ -92,9 +102,10 @@ The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variabl
 ## Project structure
 
 ```
-backend/     FastAPI app: app/core (config, logging, errors, db, redis, health), tests/
+backend/     FastAPI app: app/core (config, logging, errors, db, redis, health), migrations/ (Alembic),
+             tests/ (unit, integration, isolation)
 frontend/    Vue 3 + TypeScript + Tailwind: src/{app,api,components,layouts,features,composables,lib,styles}
-infra/       compose/ (base + dev), scripts/
+infra/       compose/ (base + dev), postgres/init (roles, databases), scripts/
 .github/     CI workflow, pull request template, CODEOWNERS
 docs/        PRD, DESIGN, ARCHITECTURE, DATABASE, API, IMPLEMENTATION_PLAN, STATUS;
              adr/ (decision records), api/, evals/, model-cards/
