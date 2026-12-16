@@ -1,6 +1,6 @@
 """SQL for the auth module's tables (DATABASE §5.1).
 
-`refresh_tokens` is reached only through the SECURITY DEFINER functions in
+`refresh_tokens` and `user_tokens` are reached only through the SECURITY DEFINER functions in
 DATABASE §8.5, which also work before a tenant context exists.
 """
 
@@ -17,6 +17,12 @@ class LoginCandidate:
     id: uuid.UUID
     organisation_id: uuid.UUID | None
     password_hash: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredUserToken:
+    organisation_id: uuid.UUID
+    user_id: uuid.UUID
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,3 +123,100 @@ async def set_last_login(session: AsyncSession, user_id: uuid.UUID, at: datetime
         text("UPDATE users SET last_login_at = :at WHERE id = :user_id"),
         {"at": at, "user_id": user_id},
     )
+
+
+async def revoke_user_refresh_tokens(session: AsyncSession, user_id: uuid.UUID) -> int:
+    revoked: int = (
+        await session.execute(
+            text("SELECT auth_revoke_user_refresh_tokens(:user_id)"), {"user_id": user_id}
+        )
+    ).scalar_one()
+    return revoked
+
+
+async def user_token(
+    session: AsyncSession, token_hash: bytes, purpose: str
+) -> StoredUserToken | None:
+    """An unused, unexpired invite or reset token, without using it."""
+    row = (
+        await session.execute(
+            text("SELECT organisation_id, user_id FROM auth_user_token(:token_hash, :purpose)"),
+            {"token_hash": token_hash, "purpose": purpose},
+        )
+    ).one_or_none()
+    return StoredUserToken(row.organisation_id, row.user_id) if row else None
+
+
+async def issue_user_token(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    purpose: str,
+    token_hash: bytes,
+    expires_at: datetime,
+    created_by: uuid.UUID | None,
+) -> uuid.UUID | None:
+    """Store a new token; the user's earlier unused tokens for `purpose` stop working."""
+    token_id: uuid.UUID | None = (
+        await session.execute(
+            text("""
+                SELECT auth_issue_user_token(
+                    :user_id, :purpose, :token_hash, :expires_at, :created_by
+                )
+            """),
+            {
+                "user_id": user_id,
+                "purpose": purpose,
+                "token_hash": token_hash,
+                "expires_at": expires_at,
+                "created_by": created_by,
+            },
+        )
+    ).scalar_one()
+    return token_id
+
+
+async def consume_user_token(session: AsyncSession, token_hash: bytes, purpose: str) -> bool:
+    """Mark the token used; False if it was already used, expired or never existed."""
+    row = (
+        await session.execute(
+            text("SELECT id FROM auth_consume_user_token(:token_hash, :purpose)"),
+            {"token_hash": token_hash, "purpose": purpose},
+        )
+    ).one_or_none()
+    return row is not None
+
+
+# The statements below run in the user's tenant context; RLS limits them to it.
+
+
+async def email_of(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    email: str | None = (
+        await session.execute(text("SELECT email FROM users WHERE id = :id"), {"id": user_id})
+    ).scalar_one_or_none()
+    return email
+
+
+async def password_hash_of(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    password_hash: str | None = (
+        await session.execute(
+            text("SELECT password_hash FROM users WHERE id = :id"), {"id": user_id}
+        )
+    ).scalar_one_or_none()
+    return password_hash
+
+
+async def set_password(session: AsyncSession, user_id: uuid.UUID, password_hash: str) -> bool:
+    """Replace an active user's password and end their sessions by bumping
+    `token_version`. False if the user is not active."""
+    row = (
+        await session.execute(
+            text("""
+                UPDATE users SET password_hash = :hash, token_version = token_version + 1
+                WHERE id = :id AND status = 'active'
+                RETURNING id
+            """),
+            {"hash": password_hash, "id": user_id},
+        )
+    ).one_or_none()
+    return row is not None

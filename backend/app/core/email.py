@@ -114,10 +114,6 @@ class RenderedEmail:
 # invalid) and returns the message. Plain text only.
 Renderer = Callable[[dict[str, object]], RenderedEmail]
 
-# template -> renderer. Each feature adds its templates with the feature (3g adds
-# invite and password_reset).
-RENDERERS: Mapping[EmailTemplate, Renderer] = {}
-
 
 class _PermanentFailure(Exception):
     """A failure that retrying cannot fix. Its message is safe to store."""
@@ -163,13 +159,13 @@ _FAILED = text("""
 
 
 async def send_due(
-    db: Database, settings: Settings, renderers: Mapping[EmailTemplate, Renderer] | None = None
+    db: Database, settings: Settings, renderers: Mapping[EmailTemplate, Renderer]
 ) -> int:
     """Send every due outbox row (at most SEND_BATCH); return how many were sent.
 
-    `renderers` defaults to the registry, RENDERERS.
+    `renderers` maps each template to its renderer. Modules own their templates;
+    the worker collects them, because core does not import modules.
     """
-    renderers = RENDERERS if renderers is None else renderers
     async with db.pre_tenant_transaction() as session:
         rows = (await session.execute(_DUE, {"limit": SEND_BATCH})).all()
     sent = 0

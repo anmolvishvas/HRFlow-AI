@@ -62,6 +62,8 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr
     access_token_ttl_min: int = Field(default=15, ge=1, le=60)
     refresh_token_ttl_days: int = Field(default=7, ge=1, le=30)
+    # FR-AUTH-05: reset links expire after 30 minutes by default.
+    reset_token_ttl_min: int = Field(default=30, ge=5, le=120)
 
     # API §9.4, §12: any SMTP relay (API-07); Mailpit locally.
     smtp_host: str = Field(min_length=1)
@@ -94,6 +96,10 @@ class Settings(BaseSettings):
     @property
     def refresh_token_ttl(self) -> timedelta:
         return timedelta(days=self.refresh_token_ttl_days)
+
+    @property
+    def reset_token_ttl(self) -> timedelta:
+        return timedelta(minutes=self.reset_token_ttl_min)
 
     @property
     def docs_enabled(self) -> bool:

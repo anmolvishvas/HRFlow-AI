@@ -1,4 +1,4 @@
-"""HTTP routes for sign-in sessions (API §5.1).
+"""HTTP routes for sign-in sessions and passwords (API §5.1).
 
 The refresh token lives only in an `HttpOnly; Secure; SameSite=Strict` cookie
 scoped to `/api/v1/auth` (ARCHITECTURE §7.1). The cookie-authenticated routes
@@ -10,12 +10,19 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
 
+from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import Forbidden, Unauthenticated
 from app.core.ratelimit import client_ip
-from app.core.routing import API_PREFIX, PUBLIC, declare
+from app.core.routing import API_PREFIX, AUTHENTICATED, PUBLIC, declare
 from app.modules.auth import service
-from app.modules.auth.schemas import LoginRequest, TokenResponse
+from app.modules.auth.schemas import (
+    ChangePasswordRequest,
+    ForgotPasswordRequest,
+    LoginRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+)
 from app.modules.auth.service import AuthDeps, ClientInfo, IssuedSession
 
 AUTH_PATH = f"{API_PREFIX}/auth"
@@ -29,7 +36,7 @@ router = APIRouter(prefix=AUTH_PATH, tags=["auth"])
 
 def _deps(request: Request) -> AuthDeps:
     state = request.app.state
-    return AuthDeps(db=state.db, redis=state.redis, settings=state.settings)
+    return AuthDeps(db=state.db, redis=state.redis, settings=state.settings, queue=state.queue)
 
 
 def _client(request: Request) -> ClientInfo:
@@ -114,4 +121,45 @@ async def logout(
     await service.logout(_deps(request), refresh_token=refresh_token, client=_client(request))
     response.delete_cookie(
         REFRESH_COOKIE, path=AUTH_PATH, secure=True, httponly=True, samesite="strict"
+    )
+
+
+@router.post(
+    "/password/forgot",
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra=declare(PUBLIC),
+)
+async def forgot_password(body: ForgotPasswordRequest, request: Request) -> Response:
+    await service.forgot_password(
+        _deps(request), email_address=body.email, client=_client(request), now=datetime.now(UTC)
+    )
+    # An empty body: the answer is the same whether or not the email has an account.
+    return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+@router.post(
+    "/password/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=declare(PUBLIC),
+)
+async def reset_password(body: ResetPasswordRequest, request: Request) -> None:
+    await service.reset_password(
+        _deps(request), token=body.token, new_password=body.new_password, client=_client(request)
+    )
+
+
+@router.post(
+    "/password/change",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=declare(AUTHENTICATED),
+)
+async def change_password(
+    body: ChangePasswordRequest, request: Request, principal: CurrentUser
+) -> None:
+    await service.change_password(
+        _deps(request),
+        principal,
+        current_password=body.current_password,
+        new_password=body.new_password,
+        client=_client(request),
     )

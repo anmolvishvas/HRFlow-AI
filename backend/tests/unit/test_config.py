@@ -18,7 +18,14 @@ REQUIRED = {
 
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    optional = ["API_DOCS_ENABLED", "LOG_LEVEL", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD"]
+    optional = [
+        "API_DOCS_ENABLED",
+        "LOG_LEVEL",
+        "SMTP_SECURITY",
+        "SMTP_USERNAME",
+        "SMTP_PASSWORD",
+        "RESET_TOKEN_TTL_MIN",
+    ]
     for name in [*REQUIRED, *optional]:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
@@ -97,3 +104,14 @@ def test_smtp_defaults_to_starttls_and_hides_its_password(clean_env: pytest.Monk
     settings = Settings(_env_file=None)
     assert settings.smtp_security.value == "starttls"
     assert "unit-test-smtp-password" not in repr(settings)
+
+
+def test_reset_links_last_30_minutes_by_default_and_at_most_two_hours(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    assert Settings(_env_file=None).reset_token_ttl.total_seconds() == 30 * 60
+    clean_env.setenv("RESET_TOKEN_TTL_MIN", "121")
+    with pytest.raises(ValidationError, match="reset_token_ttl_min"):
+        Settings(_env_file=None)
