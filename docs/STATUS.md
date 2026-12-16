@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 2, part 1: database roles, migrations, organisations RLS).
+> **Last updated:** 16 Dec 2026 (Phase 2, part 2: tenant-context transactions).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -273,7 +273,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | Frontend foundation (tokens, routing, shared components) | Partial | DESIGN §2 tokens as Tailwind theme, self-hosted Inter, AppShell, base routes (home, not found), HfButton, HfBadge, PageHeader, formatters, masking, status-tone map, API client. Generated OpenAPI types, TanStack Query, Pinia and Reka UI arrive with the first features. |
 | Docker Compose (dev and prod) | Partial | Dev stack: Postgres 17 + pgvector (roles created on init), Redis, migrate job, API, web (`make dev`). MinIO, Mailpit, worker and the prod file arrive with the phases that use them. |
 | CI (lint, types, tests, isolation, E2E, audits) | Partial | On every PR: ruff, mypy strict, pytest (real Postgres and Redis), ESLint, Prettier, vue-tsc, Vitest, build, backend image build, public-env check, Compose validation, pip-audit, pnpm audit (high). Migrations are applied, reversed and re-applied; the isolation suite (RLS coverage of every table, organisations isolation) runs with pytest. E2E is a later phase. Branch protection: owner to enable (README). |
-| Database migrations, RLS, roles | Partial | Roles `hrflow_owner`, `hrflow_app`, `hrflow_platform` (no BYPASSRLS); Alembic as owner; `app_current_org()`, `app_current_user()`, `set_updated_at()`; `organisations` with forced RLS and its DATABASE §8.3 policies; registry test fails on any table without RLS. Tests: `tests/isolation/`, `tests/integration/test_migrations.py`. Tenant-context transactions in the app, remaining Phase 2 tables and the audit writer are pending. |
+| Database migrations, RLS, roles | Partial | Roles `hrflow_owner`, `hrflow_app`, `hrflow_platform` (no BYPASSRLS); Alembic as owner; `app_current_org()`, `app_current_user()`, `set_updated_at()`; `organisations` with forced RLS and its DATABASE §8.3 policies; registry test fails on any table without RLS. Tests: `tests/isolation/`, `tests/integration/test_migrations.py`. The app opens every transaction through `Database.transaction(TenantContext)` (`SET LOCAL` via `set_config`), and Super Admin queries through a separate `PlatformDatabase` (`tests/integration/test_tenant_transactions.py`). Remaining Phase 2 tables and the audit writer are pending. |
 | Synthetic seed data (3 tenants) | Proposed | |
 | Deployment (VM, Caddy, GHCR) | Proposed | |
 | Backups and restore test | Proposed | |

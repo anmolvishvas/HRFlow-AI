@@ -37,7 +37,8 @@ class Settings(BaseSettings):
         description="Defaults to true in local, test and staging; false in production.",
     )
 
-    database_url: PostgresDsn
+    database_url: PostgresDsn  # hrflow_app
+    database_platform_url: PostgresDsn  # hrflow_platform (Super Admin queries)
     redis_url: RedisDsn
     db_pool_size: int = Field(default=10, ge=1, le=50)
 

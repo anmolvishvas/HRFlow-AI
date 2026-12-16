@@ -5,7 +5,6 @@ import asyncio
 import structlog
 from fastapi import APIRouter, Request
 
-from app.core.db import ping_database
 from app.core.errors import ServiceUnavailable
 from app.core.routing import API_PREFIX
 
@@ -23,7 +22,7 @@ async def live() -> dict[str, str]:
 async def ready(request: Request) -> dict[str, str]:
     try:
         async with asyncio.timeout(READINESS_TIMEOUT_S):
-            await ping_database(request.app.state.db_engine)
+            await request.app.state.db.ping()
             await request.app.state.redis.ping()
     except Exception as exc:
         structlog.get_logger("health").warning("not_ready", exc_type=type(exc).__name__)

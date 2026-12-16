@@ -93,7 +93,7 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `REDIS_PASSWORD` | yes (Compose) | Local Redis password |
 | `DATABASE_URL` | yes | App role connection (Compose overrides the host name inside containers) |
 | `DATABASE_MIGRATION_URL` | migrations only | Owner role; given only to the `migrate` job, never to the API |
-| `DATABASE_PLATFORM_URL` | tests (API later) | Platform role |
+| `DATABASE_PLATFORM_URL` | yes | Platform role connection, for Super Admin queries |
 | `REDIS_URL` | yes | Redis connection |
 | `DB_POOL_SIZE` | no | Default 10 |
 

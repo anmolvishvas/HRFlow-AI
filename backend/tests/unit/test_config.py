@@ -7,6 +7,7 @@ REQUIRED = {
     "APP_ENV": "local",
     "APP_BASE_URL": "http://localhost:5173",
     "DATABASE_URL": "postgresql+psycopg://user:pass@localhost:5432/db",
+    "DATABASE_PLATFORM_URL": "postgresql+psycopg://platform:pass@localhost:5432/db",
     "REDIS_URL": "redis://localhost:6379/0",
 }
 
