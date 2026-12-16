@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from app.core import health
 from app.core.config import Settings, get_settings
-from app.core.db import create_engine
+from app.core.db import create_database, create_platform_database
 from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.redis import create_redis
@@ -20,13 +20,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.db_engine = create_engine(settings)
+        app.state.db = create_database(settings)
+        app.state.platform_db = create_platform_database(settings)
         app.state.redis = create_redis(settings)
         try:
             yield
         finally:
             await app.state.redis.aclose()
-            await app.state.db_engine.dispose()
+            await app.state.platform_db.dispose()
+            await app.state.db.dispose()
 
     docs = settings.docs_enabled
     app = FastAPI(
