@@ -1,0 +1,898 @@
+# HRFlow AI — API Design (API.md)
+
+> **Status:** Draft v0.1. Awaiting owner approval (see §16).
+> **Date:** 16 Dec 2026
+> **Sources of truth:** `PRD.md` (scope, roles §14, approval points §8), `ARCHITECTURE.md` (§7 auth, §9 API conventions, §10 AI, §11 environment, §13 errors) and `DATABASE.md` (tables, RLS, retention). This document defines **every HTTP endpoint the MVP needs** and every external integration. Where it differs from the abridged resource map in ARCHITECTURE §9.2, this document wins and the change is listed in §16.
+
+---
+
+## 0. How to use this document
+
+### 0.1 Labels
+
+- **Status.** No backend code exists yet. **Every endpoint is `Proposed`.** Mark an endpoint `Implemented` only when its route, permission check, tests (including cross-tenant tests) and OpenAPI entry exist. Use `Partial` when some of these are missing.
+- **Priority.**
+  - `[MVP]` = built for submission (the default; untagged endpoints are MVP).
+  - `[SHOULD]` = built if time allows (matches PRD SHOULD items).
+  - `[FUTURE]` = documented only, not to be built.
+- **Decisions.** `[DECISION API-xx]` = needs owner approval (§16). `[ASSUMPTION]` = not yet verified.
+- **Roles** in the permission columns:
+
+  | Code | Role |
+  |---|---|
+  | SA | Super Admin |
+  | OA | Org Admin |
+  | HR | HR Manager |
+  | RC | Recruiter |
+  | MG | Manager |
+  | EM | Employee |
+  | Any | Any authenticated tenant user |
+
+- **Scope suffixes:**
+
+  | Suffix | Meaning |
+  |---|---|
+  | `(O)` | Own records only |
+  | `(T)` | Team, through the reporting tree |
+  | `(Ag)` | Aggregates only |
+
+  No suffix means the whole organisation.
+
+### 0.2 Rules this document follows
+
+1. **Only required APIs.** Every endpoint maps to a PRD requirement or a DESIGN screen. There is no generic CRUD for tables nobody edits directly (for example, ledgers, stage history, audit).
+2. **The server decides everything.** Role, scope and organisation are checked on the server for every request (§3). The client never sends `organisation_id`.
+3. **No secrets in the browser.** The SPA holds only a short-lived access token in memory. Provider keys, signing secrets and encryption keys exist only in the API and worker processes (§12).
+4. **One convention everywhere.** The same paths, error format, pagination and idempotency rules apply in every module (§2).
+
+---
+
+## 1. Communication overview
+
+| Path | Protocol | Notes |
+|---|---|---|
+| Browser (Vue SPA) → API | HTTPS REST/JSON under `/api/v1`, SSE for streams | Same origin behind Caddy. No CORS in staging or production. |
+| API → PostgreSQL | SQL (psycopg 3), app role, RLS | Tenant context set per transaction (DATABASE §8.2) |
+| API → Redis | Redis protocol | Rate limits, lockout, permission cache, job queue (arq), circuit-breaker state. **IDs and counters only.** |
+| API → Worker | Redis queue (arq) | Job payloads hold IDs only (ARCHITECTURE §10.9) |
+| API / Worker → Object storage | S3 API | Private bucket; the browser downloads through signed URLs |
+| API / Worker → Claude | HTTPS, official `anthropic` SDK | §9.2 |
+| API / Worker → Gemini | HTTPS, official `google-genai` SDK | Generation and embeddings (§9.3) |
+| Worker → Email | SMTP over TLS | Transactional outbox (§9.4) |
+| Inbound webhooks | **None in the MVP** | §10 |
+
+There is **no public or third-party API** in the MVP. The REST API exists for the HRFlow SPA only. OpenAPI documentation (`/api/v1/docs`) is served in `local` and `staging` only.
+
+---
+
+## 2. Conventions
+
+### 2.1 URLs and methods
+
+| Rule | Example |
+|---|---|
+| Base path `/api/v1`. Plural, kebab-case nouns. | `/leave-requests`, `/payroll-runs` |
+| `GET` reads, `POST` creates, `PATCH` partially updates, `DELETE` removes (soft delete where DATABASE §2.1 says so). `PUT` is not used. | `PATCH /employees/{id}` |
+| State changes that aren't plain field edits are **command sub-resources** with `POST`. | `POST /leave-requests/{id}/approve` |
+| IDs are UUIDs. Malformed IDs return `404`, never `422`, so the response reveals nothing. | |
+| "My" shortcuts for the current user, so the client never needs its own employee ID. | `GET /me/leave-balances`, `GET /me/payslips` |
+| Platform endpoints live under `/api/v1/platform/*` and run with the platform database role. | |
+
+### 2.2 Request and response bodies
+
+- **JSON** (`application/json`, UTF-8), `snake_case` fields. Uploads use `multipart/form-data`.
+- **Dates:**
+  - Calendar dates are `YYYY-MM-DD`.
+  - Timestamps are RFC 3339 in UTC (`2027-01-09T04:30:00Z`). The UI shows them in the organisation's time zone.
+- **Money** is a **decimal string** (`"45250.00"`), never a JSON number, so precision survives JavaScript (PRD FR-PAY-09). Currency comes from organisation settings (INR in the MVP).
+- **Enumerations** are lower-case strings matching DATABASE.md CHECK values.
+- **Single resource:** the object itself. Creation returns `201` + the object + a `Location` header.
+- **Collections:** `{ "items": [...], "page": 1, "page_size": 25, "total": 248 }`.
+- **Responses are role-shaped.** The server picks a response schema variant by permission (for example `EmployeeSelfView`, `EmployeeTeamView`, `EmployeeHRView`). **Fields a caller may not see are not serialised at all.** They are not sent as null or hidden by the UI.
+- **Restricted fields** (PAN, UAN, ESI, bank, IFSC, DOB, address, CTC) are returned only as hints (`"pan_hint": "••••4F"`). The full value requires the reveal endpoint (§5.3).
+- **AI-generated fields** always carry provenance: `{ "ai": { "provider", "model", "prompt_version", "generated_at" } }`. The UI labels them (DESIGN §7).
+
+### 2.3 Concurrency
+
+- Consequential records return a `version` integer. These are employees, leave requests, regularisations, timesheets, change requests, payroll runs, applications, reviews, agent runs and proposed actions.
+- `PATCH` requests and state commands on them **must** send `version` in the body. A stale version returns `409 conflict`, and the UI shows the reload callout (DESIGN §9).
+
+### 2.4 Idempotency `[DECISION API-04]`
+
+Retrying a request must never apply its effect twice. The MVP uses three mechanisms instead of a generic `Idempotency-Key` store:
+
+| Kind | Mechanism | Repeat behaviour |
+|---|---|---|
+| **State commands** (approve, reject, lock, cancel, decide action) | Conditional state transition plus `version` | Repeating the same command on a record already in the target state returns `200` with the current resource (no-op). A different command (for example, reject after approve) returns `409`. |
+| **Natural-key creates** | Database unique constraints: one payroll run per month, one timesheet per week, one application per candidate and job, one active agent run per subject (§7.8) | `409 conflict` with the existing resource's ID in `detail` |
+| **Background work** | Job idempotency keys (ARCHITECTURE §10.9) | Re-enqueue returns the existing `job_id` |
+
+The client never retries mutations automatically (ARCHITECTURE §13.2).
+
+### 2.5 Long-running work
+
+- Long-running work returns `202 Accepted` with `{ "job_id": "…", "status": "queued" }` and `Location: /api/v1/jobs/{job_id}`.
+  - This covers ingestion, resume parsing, scoring, payroll calculation, payslip generation, agent runs and imports.
+- `GET /jobs/{id}` → `{ id, job_type, status: queued|running|succeeded|failed, subject_type, subject_id, error, created_at, finished_at }`.
+  - `error` is a safe summary only.
+  - Jobs are tenant-scoped through RLS. Another organisation's job returns 404.
+- Polling interval: 2 s for the first 30 s, then every 5 s. Where a domain status exists (document version, agent run), the client may poll that resource instead.
+
+### 2.6 Pagination, filtering and sorting
+
+| Parameter | Rule |
+|---|---|
+| `page`, `page_size` | Offset pagination. Default 25, maximum 100 (PRD NFR-PERF-05). An out-of-range page returns an empty `items`. |
+| `sort` | One whitelisted field, `-` for descending (`sort=-created_at`). Each endpoint documents its allowed fields; the default is `-created_at` unless stated. |
+| Filters | Explicit, whitelisted query parameters per endpoint (`status=pending&department_id=…`). Repeat a parameter for multiple values (`status=pending&status=approved`). Unknown parameters return `422`. |
+| `q` | Free-text search where listed (directory, candidates, audit). Minimum 2 characters, maximum 100. |
+| Date ranges | `from` / `to` (inclusive, `YYYY-MM-DD`). Maximum span 366 days unless stated. |
+
+Cursor pagination is not used. Offset matches DESIGN tables ("Showing 1–25 of 248") and is fast enough at MVP volume.
+
+### 2.7 Errors (RFC 9457 `application/problem+json`)
+
+```
+{
+  "type": "https://hrflow.app/problems/validation-error",
+  "title": "Validation failed",
+  "status": 422,
+  "detail": "2 fields are invalid.",
+  "instance": "/api/v1/leave-requests",
+  "request_id": "01JF…",
+  "errors": [ { "field": "end_date", "code": "before_start", "message": "End date must be on or after start date." } ]
+}
+```
+
+| `type` suffix | HTTP | When |
+|---|---|---|
+| `validation-error` | 422 | Schema or domain-rule failure. `errors[]` lists each field with a stable `code`. |
+| `unauthenticated` | 401 | Missing, expired or revoked access token |
+| `forbidden` | 403 | Authenticated, in the right organisation, but lacking the permission or scope |
+| `not-found` | 404 | Does not exist **or belongs to another organisation** (never 403, so IDs can't be probed) |
+| `conflict` | 409 | Stale `version`, invalid state transition, duplicate natural key |
+| `payload-too-large` | 413 | Upload over the size limit |
+| `unsupported-media-type` | 415 | File type not allowed (checked by content) |
+| `rate-limited` | 429 | Includes a `Retry-After` header (seconds) |
+| `ai-disabled` | 409 | The AI feature is turned off for the tenant |
+| `ai-budget-exceeded` | 403 | The tenant's monthly token budget is exhausted |
+| `ai-output-invalid` | 502 | The model output failed validation after one repair attempt |
+| `ai-unavailable` | 503 | Primary and fallback providers both failed, or the circuit is open with no fallback. Includes `Retry-After`. |
+| `internal-error` | 500 | Generic message only. Details go to logs and Sentry. |
+
+**Rules:**
+- Validation messages are written for end users (DESIGN §9).
+- Errors never contain stack traces, SQL, provider responses, other users' data or secrets.
+- Every response carries `X-Request-ID`. The SPA may send its own ULID, which is accepted if well-formed; otherwise the server generates one.
+- **Every AI endpoint has a manual path.** An AI error never blocks the deterministic workflow it assists (PRD principle).
+
+### 2.8 Standard headers
+
+| Header | Direction | Purpose |
+|---|---|---|
+| `Authorization: Bearer <jwt>` | Request | All endpoints except the public auth endpoints |
+| `X-Requested-With: HRFlow` | Request | **Required** on cookie-authenticated auth endpoints (CSRF defence, ARCHITECTURE §7.1) |
+| `X-Request-ID` | Both | Correlation |
+| `Retry-After` | Response | On 429 and 503 |
+| `Cache-Control: no-store` | Response | On every authenticated response (personal data must not be cached by browsers or proxies) |
+| `X-AI-Degraded: fallback` | Response | Set when a fallback provider served the request. The UI shows the "AI degraded" notice (DESIGN §9.3). |
+
+---
+
+## 3. Authentication and authorisation
+
+### 3.1 Authentication (ARCHITECTURE §7.1)
+
+- **Access token:** a JWT (HS256, 15 min), returned in the login and refresh response bodies and kept **in memory** by the SPA. It is never put in `localStorage` or URLs.
+- **Refresh token:** opaque and rotated, held in an `HttpOnly; Secure; SameSite=Strict; Path=/api/v1/auth` cookie. Reusing a rotated token revokes the whole token family.
+- **Claims:** `sub`, `org`, `tv`, `iat`, `exp`, `jti`. **Roles are never read from the token.**
+
+### 3.2 Per-request checks (in this order; on every endpoint)
+
+| # | Check | Failure |
+|---|---|---|
+| 1 | Rate limit (§8) | 429 |
+| 2 | JWT signature and expiry | 401 |
+| 3 | User active, organisation active, `tv` matches (Redis cache 60 s → DB) | 401 |
+| 4 | Privacy notice acknowledged (FR-CMP-01), except on `/auth/*`, `/me` and `/privacy-notice/*` | 403 `privacy-ack-required` |
+| 5 | **Tenant context** `SET LOCAL app.org_id` and `app.user_id` from the verified token. RLS applies from here on. | (fails closed: no rows) |
+| 6 | **Permission and scope** in the service: `require(permission, scope, target)`. Team scope uses the reporting tree. | 403 or 404 (§2.7) |
+| 7 | Field-level response schema chosen by permission | Fields omitted |
+| 8 | Audit entry written in the same transaction for sensitive actions (§11.3) | Rolls back with the action |
+
+- **Platform endpoints** (`/platform/*`) require `is_platform_admin` and run with the `hrflow_platform` role, which has no grants on employee tables.
+- Org-scoped users calling `/platform/*`, and Super Admins calling tenant endpoints, get `404`.
+- **Every endpoint has an automated test** for: no token (401), wrong role (403/404), another tenant's ID (404), and the allowed role (2xx). CI fails if a route is registered without a permission declaration.
+
+### 3.3 Permission naming
+
+`<module>.<resource>.<action>` with an allowed scope set, for example `leave.request.approve: {team, org}`. The role → permission mapping is the PRD §14 matrix, held in a code registry. The tables below show the **effective roles** for readability.
+
+---
+
+## 4. Endpoint catalogue conventions
+
+Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / PRD ref.** List endpoints support pagination (§2.6) unless marked "small list" (≤ 200 rows, returned whole as `{items}`).
+
+---
+
+## 5. Core module endpoints
+
+### 5.1 Module 1 — Authentication and access
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `POST /auth/login` | Email + password → access token; sets the refresh cookie | Public | FR-AUTH-01. Lockout after 5 failures in 15 min, per email and per IP (FR-AUTH-08). The same generic error for unknown email or wrong password. |
+| `POST /auth/refresh` | Rotate the refresh cookie → new access token | Cookie | Requires `X-Requested-With`; checks `Origin` |
+| `POST /auth/logout` | Revoke the refresh token family and clear the cookie | Cookie | |
+| `GET /auth/invites/{token}` | Validate an invite token → `{email, organisation_name}` | Public | The token is hashed and compared; 404 if invalid or expired |
+| `POST /auth/invites/accept` | Set a password from an invite and activate the user | Public | FR-AUTH-04. Password policy is validated server-side. |
+| `POST /auth/password/forgot` | Send a reset email | Public | **Always 202**, whether or not the email exists (no account enumeration) |
+| `POST /auth/password/reset` | Set a new password with a reset token | Public | Bumps `token_version`: all sessions end |
+| `POST /auth/password/change` | Change password (current password required) | Any | Bumps `token_version` |
+| `GET /me` | Current user, organisation summary, roles, **effective permissions**, linked employee ID, privacy acknowledgement status | Any | The SPA uses permissions for display only; the server re-checks every call |
+| `GET /privacy-notice` | Current privacy notice and version | Any | FR-CMP-01 |
+| `POST /privacy-notice/acknowledge` | Record acknowledgement `{notice_version}` | Any | |
+| `GET /users` | List users with status and roles | OA, HR (read) | FR-AUTH-06 |
+| `POST /users/invite` | Invite a user `{email, roles[], employee_id?}` | OA | Sends an invite through the outbox. HR invites employees through `POST /employees` (§5.2). |
+| `PATCH /users/{id}/roles` | Replace roles `{roles[], version}` | OA | Audited. Bumps `token_version`. An Org Admin cannot remove their own last `org_admin` role. |
+| `POST /users/{id}/deactivate` · `/reactivate` | Change status | OA | FR-AUTH-09. Access ends within 60 s. Audited. |
+| `POST /users/{id}/resend-invite` | New invite token | OA, HR | |
+
+`[FUTURE]` TOTP endpoints (FR-AUTH-12).
+
+### 5.2 Module 2 — Employee and organisation
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /organisation` · `PATCH /organisation` | Profile (name, logo) | Any (read) · OA | |
+| `GET /organisation/settings` · `PATCH` | Time zone, working days, attendance thresholds, payroll settings, retention | OA (F), HR (R) | FR-ADM-01. AI settings are separate (§6.1). |
+| `GET/POST /departments` · `PATCH/DELETE /departments/{id}` | Departments | Any (read) · OA, HR | Small list. Delete is blocked (409) while employees are assigned. |
+| `GET/POST /designations` · `PATCH/DELETE /designations/{id}` | Designations | Same | Small list |
+| `GET/POST /locations` · `PATCH/DELETE /locations/{id}` | Locations (with `state_code` for PT) | Same | Small list |
+| `GET /employees` | Directory: `q`, `department_id`, `location_id`, `designation_id`, `status`, `manager_id`; sort `name`, `date_of_joining` | Any | FR-EMP-08. Non-sensitive fields only. Employee role sees `active` and `notice` employees only. |
+| `GET /employees/org-chart` | Tree `{id, name, designation, manager_id}` for the organisation, or the subtree from `?root_id=` | Any | FR-EMP-09 `[SHOULD]` |
+| `POST /employees` | Create employee (lifecycle `onboarding`) with optional `invite: true` | HR | FR-EMP-03, H1. Restricted inputs are encrypted on write. Audited. Writes `employee_job_history` (`joining`). |
+| `GET /employees/{id}` | Employee profile, shaped by role | HR, OA (R), MG (T), EM (O), others (directory view) | FR-EMP-06 |
+| `PATCH /employees/{id}` | Update job or personal fields `{…, version}` | HR. EM (O): contact and emergency fields only | Job attribute changes write `employee_job_history` with `change_reason`. Manager changes are checked for cycles (FR-EMP-05). |
+| `POST /employees/{id}/status` | Lifecycle transition `{status: active|notice|exited, exit_date?, exit_reason?, version}` | HR | FR-EMP-04, H1. Only valid transitions are allowed. Exiting deactivates the user. Audited. |
+| `POST /employees/{id}/sensitive/{field}/reveal` | Return one Restricted value in plain text | HR, EM (O) | **`Cache-Control: no-store`**. `field` ∈ `pan, uan, esi_number, bank_account, bank_ifsc, date_of_birth, personal_address, emergency_contact`. Audited as `employee.sensitive.reveal`. Rate-limited (§8). `[DECISION API-02]` |
+| `PATCH /employees/{id}/sensitive` | Set Restricted fields directly | HR | Audited with "changed" markers only |
+| `GET /employees/{id}/job-history` | Job history | HR, OA (R), MG (T) | |
+| `GET /employees/{id}/documents` · `POST` (multipart) | List and upload employee documents `{category, title, visibility, expires_on?}` | HR (F), EM (O, `hr_and_employee` only, read) | FR-EMP-10 |
+| `DELETE /employees/{id}/documents/{doc_id}` | Soft delete | HR | |
+| `POST /change-requests` | Employee requests a bank, statutory or personal change `{field_group, values}` | EM (O) | FR-EMP-07. Values are encrypted on receipt and never echoed back in full. |
+| `GET /change-requests` | List: `status`, `employee_id` | HR (org), EM (O) | |
+| `POST /change-requests/{id}/approve` · `/reject` · `/cancel` | Decide `{version, comment?}` | HR (approve, reject; H16). EM (O, cancel while pending) | Approval applies the values to `employee_sensitive` in the same transaction. Audited. |
+| `POST /employees/import` (multipart CSV) | **Dry run**: validate and return per-row errors plus a preview token | HR | FR-EMP-11 `[SHOULD]`. Up to 500 rows. |
+| `POST /employees/import/{preview_id}/commit` | Commit a validated preview | HR | 202 + job. All rows or none. |
+
+### 5.3 Module 3 — Attendance and leave
+
+**Attendance**
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /me/attendance/today` | Open session, today's status and worked minutes | Any with an employee record | |
+| `POST /me/attendance/check-in` · `/check-out` | Punch in or out (server time) | Same | FR-ATT-01. Check-in with an open session returns 409. Check-out with none returns 409. |
+| `GET /attendance/days` | Daily status: `employee_id`, `from`, `to`, `status` | HR (org), OA (R), MG (T), EM (O) | FR-ATT-02. A team view for a single date is `?date=`. |
+| `GET /attendance/summaries` | Monthly summaries: `month`, `employee_id`, `department_id` | HR, OA (R), MG (T), EM (O) | FR-ATT-04 |
+| `POST /regularisations` | Request a correction `{work_date, check_in_at, check_out_at, reason}` | EM (O) | FR-ATT-03. Blocked (409) if the month is locked. |
+| `GET /regularisations` | List: `status`, `employee_id` | HR, MG (T), EM (O) | |
+| `POST /regularisations/{id}/approve` · `/reject` · `/cancel` | Decide `{version, comment?}` | MG (T), HR (approve, reject; H4). EM (O, cancel) | Approval recomputes the attendance day |
+| `GET/POST /holidays` · `PATCH/DELETE /holidays/{id}` | Holiday calendar: `year`, `location_id` | Any (read) · HR | FR-ATT-05. Small list. |
+
+**Leave**
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET/POST /leave-types` · `PATCH/DELETE /leave-types/{id}` | Leave types | Any (read) · HR | FR-LV-01. Small list. |
+| `GET/POST /leave-policies` · `GET/PATCH /leave-policies/{id}` | Policies, with nested `items[]` per leave type | Any (read) · HR | FR-LV-02 |
+| `POST /employees/{id}/leave-policy` | Assign a policy `{leave_policy_id}` | HR | Audited |
+| `GET /me/leave-balances` · `GET /leave-balances?employee_id=` | Balances per type for the leave year (computed from the ledger) | Any (O) · HR, MG (T) | FR-LV-03 |
+| `GET /leave-balances/{employee_id}/ledger` | Ledger entries: `leave_type_id`, `from`, `to` | HR, EM (O) | Explains every balance change |
+| `POST /leave-requests/preview` | Calculate days, check balance, overlap and rules **without saving** `{leave_type_id, start_date, end_date, start_half, end_half}` → `{days, balance_after, warnings[], errors[]}` | Any (O) | Powers the live form (DESIGN). Deterministic. |
+| `POST /leave-requests` | Apply | Any (O) | FR-LV-04. The server recomputes everything; the client's `days` is ignored. Overlap returns 409. |
+| `GET /leave-requests` | List: `status`, `employee_id`, `from`, `to`, `leave_type_id` | HR (org), MG (T), EM (O) | |
+| `GET /leave-requests/{id}` | Detail | Same | |
+| `POST /leave-requests/{id}/approve` · `/reject` | Decide `{version, comment}` (comment required to reject) | MG (T), HR (fallback; H3) | FR-LV-05. Approval writes a `debit` ledger entry in the same transaction. A manager cannot approve their own request. |
+| `POST /leave-requests/{id}/cancel` | Cancel `{version}` | EM (O) before the start date. HR any time. | Writes a `reversal` entry if it was approved |
+| `POST /leave-adjustments` | Manual ledger adjustment `{employee_id, leave_type_id, days, reason}` | HR | FR-LV-07, H5. Reason required. Audited. |
+| `GET /leave-requests/team-calendar` | Approved and pending leave for the team: `from`, `to` | MG (T), HR | Manager home widget and decision brief input |
+
+### 5.4 Module 4 — Recruitment and ATS
+
+`[DECISION API-01]` Job openings live at `/job-openings` (not `/jobs`), because `/jobs/{id}` is the background-job resource (§2.5).
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /job-openings` · `POST` | List (`status`, `department_id`) · create | HR, RC (F), OA (R), MG (R, own department) | FR-ATS-01 |
+| `GET/PATCH /job-openings/{id}` | Detail · edit `{…, version}` | Same | |
+| `POST /job-openings/{id}/criteria` | Replace the criteria list `{criteria: [{kind, description, weight}]}` | HR, RC | Increments `criteria_version`. Existing scores are shown as stale. |
+| `POST /job-openings/{id}/status` | `{status: open|on_hold|closed, version}` | HR, RC | |
+| `GET /candidates` · `POST` (multipart: fields + resume) | List (`q`, `source`) · create | HR, RC (F), OA (R) | FR-ATS-02. Duplicate email returns 409 with the existing candidate ID. |
+| `GET/PATCH /candidates/{id}` | Detail · edit | Same | |
+| `POST /candidates/{id}/resume` (multipart) | Upload a new resume | HR, RC | Triggers parsing if AI is enabled (§6.3) |
+| `GET /applications` | Pipeline for a job: `job_opening_id` (required), `stage`; sort `-score`, `-stage_changed_at` | HR, RC, OA (R), MG (R, own department) | FR-ATS-03. Includes the latest score summary and stale flag. |
+| `POST /applications` | Attach a candidate to a job `{candidate_id, job_opening_id}` | HR, RC | |
+| `GET /applications/{id}` | Detail with stage history, interviews, latest score | Same | |
+| `POST /applications/{id}/stage` | Move stage `{to_stage, reason?, version}` (reason required for `rejected`) | HR, RC (H8) | **Always a human call**. No AI path moves stages (FR-AIR-05). Audited. |
+| `POST /applications/{id}/convert` | Create an employee from a hired application (prefilled `POST /employees`) | HR | Requires stage `hired`. Returns the new employee. |
+| `GET /interviews` · `POST /applications/{id}/interviews` | List (`from`, `to`, `interviewer=me`) · schedule `{scheduled_at, mode, interviewer_employee_ids[]}` | HR, RC (F); MG, EM (assigned, read) | FR-ATS-04 |
+| `PATCH /interviews/{id}` | Reschedule or cancel | HR, RC | |
+| `POST /interviews/{id}/feedback` | Submit own feedback `{criterion_ratings[], recommendation, notes}` | Assigned interviewer | One per interviewer; editable until the application leaves `interview` |
+
+### 5.5 Module 5 — Payroll and compensation (deterministic; no AI endpoints)
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET/POST /salary-components` · `PATCH/DELETE /salary-components/{id}` | Components | HR | FR-PAY-01. Small list. |
+| `GET/POST /salary-structures` · `GET/PATCH /salary-structures/{id}` | Structures with nested `components[]` | HR | Validated for circular dependencies |
+| `GET /employees/{id}/salary-assignments` | Assignment history (CTC as hint `"₹ ••••"` until revealed) | HR | |
+| `POST /employees/{id}/salary-assignments` | New effective-dated assignment `{salary_structure_id, annual_ctc, effective_from, change_reason}` | HR | FR-PAY-02, H7. Closes the previous assignment. Overlap returns 409. Audited. |
+| `POST /employees/{id}/salary-assignments/{aid}/reveal` | Return the CTC value | HR | Audited |
+| `POST /salary-structures/{id}/preview` | Break down a sample CTC `{annual_ctc}` → components | HR | No persistence; for checking a structure |
+| `GET /statutory-rules` · `POST` · `PATCH /statutory-rules/{id}` | PF, ESI, PT rules (effective-dated) | HR | FR-PAY-03. Overlap returns 409. `source_reference` required. |
+| `GET /payroll-runs` · `POST` | List · create a draft run `{period_month}` | HR | One per month (409 on duplicate) |
+| `GET /payroll-runs/{id}` | Run detail with totals, status, exception count | HR | |
+| `POST /payroll-runs/{id}/calculate` | Compute or recompute the draft | HR | 202 + job (`run_payroll`). Allowed in `draft` and `under_review`. Requires the month's attendance to be summarised. |
+| `GET /payroll-runs/{id}/results` | Per-employee results: `has_exceptions`, `department_id`, `q` | HR | FR-PAY-06. Exceptions first. |
+| `GET /payroll-runs/{id}/results/{result_id}` | Component lines with calculation basis | HR | |
+| `POST /payroll-runs/{id}/adjustments` · `DELETE …/adjustments/{adj_id}` | Manual TDS and corrections `{employee_id, adjustment_type, amount, reason}` | HR | FR-PAY-05. Draft or review only. Marks the run for recalculation. |
+| `POST /payroll-runs/{id}/submit-review` | `draft → under_review` `{version}` | HR | Blocked while exceptions are unresolved, unless each is acknowledged `{acknowledged_exceptions[]}` |
+| `POST /payroll-runs/{id}/approve` | `under_review → approved` `{version}` | HR (H6) | Locks the month's attendance summaries. Audited. |
+| `POST /payroll-runs/{id}/lock` | `approved → locked` `{version}` | HR (H6) | FR-PAY-07. Immutable from here on. 202 + job (`generate_payslips`). Audited. |
+| `POST /payroll-runs/{id}/publish` | Make payslips visible to employees and notify them | HR | |
+| `GET /payroll-runs/{id}/register.csv` | Payroll register export | HR | FR-PAY-10 `[SHOULD]`. Locked runs only. Audited. |
+| `GET /me/payslips` | Own published payslips (period, net pay) | Any (O) | FR-PAY-08 |
+| `GET /payslips/{result_id}/download` | 302 to a 5-minute signed URL for the PDF | HR, EM (O, published only) | Audited for HR access |
+
+### 5.6 Module 6 — Performance and OKR
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /objectives` · `POST` | List (`owner_employee_id`, `period`, `status`) · create with nested `key_results[]` (1–5) | EM (O), MG (T), HR/OA (R) | FR-PERF-01. Visibility (`private`, `team`, `organisation`) is enforced server-side. |
+| `GET/PATCH/DELETE /objectives/{id}` | Detail · edit · cancel | Owner, MG (T) | |
+| `POST /key-results/{id}/check-ins` | Progress update `{value, comment?}` | Owner, MG (T) | FR-PERF-02. Append-only. |
+| `GET /key-results/{id}/check-ins` | History | Same as objective visibility | |
+| `GET /review-cycles` · `POST` · `PATCH /review-cycles/{id}` | Configure cycles | HR | FR-PERF-03 |
+| `POST /review-cycles/{id}/activate` · `/close` | Activate (creates a review per active employee) · close | HR | |
+| `GET /reviews` | List: `review_cycle_id`, `status`, `employee_id` | HR (R), MG (T), EM (O) | |
+| `GET /reviews/{id}` | Detail | Reviewee, reviewer, HR | |
+| `PATCH /reviews/{id}/self` | Save self-assessment draft `{self_assessment, version}` | Reviewee | |
+| `POST /reviews/{id}/self/submit` | Submit self-assessment | Reviewee | |
+| `PATCH /reviews/{id}/manager` | Save manager assessment and rating `{manager_assessment, rating, used_ai_draft, version}` | Reviewer (MG T) | FR-PERF-04, H10. **The rating is always set by the reviewer.** |
+| `POST /reviews/{id}/manager/submit` · `/share` | Submit · share with the employee | Reviewer | |
+| `POST /reviews/{id}/acknowledge` | Employee acknowledges | Reviewee | |
+
+### 5.7 Module 7 — Projects, tasks and timesheets
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /projects` · `POST` | List (`status`, `member=me`) · create | MG (F), HR/OA (R), EM (assigned, read) | FR-PRJ-01 |
+| `GET/PATCH /projects/{id}` | Detail · edit | MG (project manager), HR/OA (R) | |
+| `POST /projects/{id}/members` · `DELETE /projects/{id}/members/{employee_id}` | Manage members | Project manager | |
+| `GET /tasks` · `POST /projects/{id}/tasks` | List (`project_id`, `assignee=me`, `status`, `due_before`) · create | MG (F), EM (assigned) | FR-PRJ-02 |
+| `PATCH /tasks/{id}` | Edit; assignees may change `status` only | MG, assignee | |
+| `GET /me/timesheets/{week_start}` | Own week (created as a draft on first read) | Any (O) | FR-PRJ-03 |
+| `POST /timesheets/{id}/entries` | Replace the week's entries `{entries: [{project_id, task_id?, work_date, hours}], version}` | Owner (draft or rejected only) | Validates ≤ 24 h a day and project membership |
+| `POST /timesheets/{id}/submit` | Submit `{version}` | Owner | |
+| `GET /timesheets` | List: `status`, `employee_id`, `week_start` | MG (T), HR (R) | |
+| `POST /timesheets/{id}/approve` · `/reject` | Decide `{version, comment?}` | MG (T) | |
+| `GET /projects/{id}/hours` | Hours by member and task | Project manager, HR | FR-PRJ-04 |
+
+### 5.8 Module 8 — Learning and development
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /courses` · `POST` · `PATCH/DELETE /courses/{id}` | Catalogue (with `skill_ids[]`) | Any (read) · HR | FR-LND-01 |
+| `GET /course-assignments` · `POST` | List (`employee_id`, `status`) · assign `{course_id, employee_ids[], due_on?}` | HR (org), MG (T), EM (O, read) | FR-LND-02, H12. `source` is set by the server, never by the client. |
+| `POST /course-assignments/{id}/complete` | Mark completed | Assignee | FR-LND-03 |
+| `POST /course-assignments/{id}/cancel` | Cancel | HR, MG (T) | |
+
+---
+
+## 6. AI module endpoints
+
+**Common rules for every AI endpoint:**
+1. The feature toggle and budget are checked **before** any provider call (`409 ai-disabled`, `403 ai-budget-exceeded`).
+2. Inputs pass through the feature's **allow-list context builder**. Restricted fields are never decrypted for AI (§11.2).
+3. Outputs are validated (schema plus semantic checks) before they are stored or returned (ARCHITECTURE §10.7).
+4. Responses include `ai` provenance (§2.2), and the `X-AI-Degraded` header when a fallback served the request.
+5. **AI output is a draft or advice.** None of these endpoints writes domain data other than its own artefacts.
+
+### 6.1 Module 9 — LLM integration (administration)
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /admin/ai-settings` · `PATCH` | Master switch, feature toggles, monthly token budget, debug logging window `{llm_debug_logging_until}` (max 7 days ahead) | OA (F), HR (R) | FR-LLM-07. Changes are audited. |
+| `GET /admin/ai-usage` | Usage this month: tokens, estimated cost, calls by feature and outcome, budget % | OA, HR (R) | FR-LLM-09 `[SHOULD]`. Aggregated from `llm_call_logs`. |
+| `GET /admin/llm-calls` | Call log metadata: `feature`, `outcome`, `from`, `to` | OA | Metadata only. Debug bodies are never returned through the API; they exist for direct inspection by the owner during development only. |
+
+There are **no endpoints that accept a model name, prompt or provider from the client.** Routing is server configuration (ARCHITECTURE §10.2).
+
+### 6.2 Module 10 — HR Copilot and RAG
+
+**Policy documents**
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /policy-documents` | List with current version status: `category`, `audience` | OA, HR (all). Others: only audiences they may read (titles only) | FR-RAG-01 |
+| `POST /policy-documents` (multipart: file + `{title, category, audience, effective_date?}`) | Upload → creates version 1 (`queued`) | OA, HR | **202** + `{document_id, version_id, job_id}`. PDF, DOCX, MD, TXT; ≤ 20 MB; type checked by content. |
+| `POST /policy-documents/{id}/versions` (multipart) | Replace with a new version | OA, HR | 202. The previous version stays active until the new one is `ready`. |
+| `GET /policy-documents/{id}` | Detail with version list | OA, HR | |
+| `GET /policy-documents/{id}/versions/{vid}/status` | **Ingestion status** `{status: queued|processing|ready|failed|superseded, failure_reason?, page_count, chunk_count, processed_at}` | OA, HR | Polled by the UI (§2.5) |
+| `POST /policy-documents/{id}/versions/{vid}/retry` | Re-enqueue a failed ingestion | OA, HR | Idempotent on `version_id` |
+| `PATCH /policy-documents/{id}` | Title, category, **audience**, effective date | OA, HR | An audience change takes effect on the next retrieval (no re-index) |
+| `DELETE /policy-documents/{id}` | Soft delete; chunks deleted | OA, HR | Old answers keep their citation snapshots |
+| `GET /policy-documents/{id}/download` | 302 to a signed URL | Readers allowed by audience | Used by citation links |
+
+**Copilot**
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /copilot/conversations` · `POST` | Own conversations · start one | Any (O only; RLS user policy) | FR-RAG-08 |
+| `GET /copilot/conversations/{id}` | Messages with citations | Owner | |
+| `DELETE /copilot/conversations/{id}` | Delete | Owner | |
+| `POST /copilot/conversations/{id}/messages` | **Ask a question → SSE stream** `{content}` (≤ 2,000 characters) | Owner | §7.2. Rate-limited (§8). |
+| `POST /copilot/messages/{id}/feedback` | `{rating: 1|-1, comment?, reported_incorrect_source?}` | Owner | FR-RAG-06 |
+
+### 6.3 Module 11 — AI recruitment intelligence
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `POST /candidates/{id}/parse` | Parse the current resume | HR, RC | 202 + job (`parse_resume`). Cached by file hash + prompt version. |
+| `GET /candidates/{id}/parsed-resume` | Extracted and corrected data with status | HR, RC | FR-AIR-01 |
+| `PATCH /candidates/{id}/parsed-resume` | Save the recruiter's corrections `{corrected}` | HR, RC | Corrected data is used for scoring |
+| `POST /job-openings/{id}/screening` | Score applications `{application_ids[]?}` (default: all unscored or stale in `applied`/`screening`) | HR, RC | FR-AIR-03. 202 + job. Maximum 50 per request. |
+| `GET /applications/{id}/score` | Latest score: per-criterion judgement, evidence quotes, explanation, provenance, stale flag | HR, RC | FR-AIR-08 |
+| `POST /applications/{id}/score/criteria/{criterion_id}/override` | Recruiter override `{judgement, reason}` | HR, RC | Audited |
+| `POST /job-openings/draft-description` | JD draft `{title, level, department_id, criteria[]}` → `{draft}` | HR, RC | FR-AIR-06 `[SHOULD]`. Synchronous (≤ 30 s). Not saved until the user edits and saves the job. |
+| `POST /applications/{id}/interview-questions` | Questions from criteria and identified gaps | HR, RC | FR-AIR-07 `[SHOULD]`. Synchronous, cached by input hash. |
+
+Ranking order (`sort=-score` on `GET /applications`) is **advisory**. There is no endpoint that rejects or advances candidates by score.
+
+### 6.4 Module 12 — Multi-agent HR system (onboarding)
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `POST /agent-runs` | Start onboarding `{workflow: "onboarding", subject_type: "application", subject_id}` | HR (H13) | FR-AGT-01. **202** + `{run_id, job_id}`. One active run per subject (409 with the existing `run_id`). |
+| `GET /agent-runs` | List: `status`, `workflow` | HR | |
+| `GET /agent-runs/{id}` | Run status, counters, errors | HR | |
+| `GET /agent-runs/{id}/steps` | Timeline steps (masked details): `?after_step=` | HR | FR-AGT-06. Polling fallback for the stream. |
+| `GET /agent-runs/{id}/events` | **SSE stream** of run updates | HR | §7.3 |
+| `GET /agent-runs/{id}/actions` | Proposed actions with payload, rationale, sources, status | HR | FR-AGT-03 |
+| `POST /agent-runs/{id}/actions/{aid}/approve` | Approve as proposed `{version}` | HR (H13/H14) | FR-AGT-04 |
+| `POST /agent-runs/{id}/actions/{aid}/edit` | Approve with an edited payload `{edited_payload, version}` | HR | `edited_payload` is validated against the action type's schema and the editor's permissions |
+| `POST /agent-runs/{id}/actions/{aid}/reject` | Reject `{reason, version}` | HR | |
+| `POST /agent-runs/{id}/cancel` | Cancel `{version}` | HR | Allowed in `running` or `waiting_for_approval`. Executed actions are not undone. |
+| `POST /agent-runs/{id}/retry` | Retry a `failed` run from its last checkpoint | HR | 202. Already executed actions are skipped (§7.8). |
+
+**Execution trigger:** when the last pending action is decided, the server enqueues `resume_agent_run` once, using a conditional status update from `waiting_for_approval` to `executing`. The client never calls an "execute" endpoint.
+
+### 6.5 Module 13 — Predictive workforce intelligence
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /insights/attrition` | Latest score per employee: `band`, `department_id`; sort `-band` | OA, HR | FR-PRED-01/03. **Each call is audited** (`insight.attrition.list`). |
+| `GET /insights/attrition/{employee_id}` | Band, confidence, top factors in plain language, model version, `scored_at`, model card link | OA, HR | FR-PRED-04. Audited (`insight.attrition.view`). |
+| `GET /insights/attrition/summary` | Counts per band by department or team | OA, HR (org), MG (Ag, T) | Groups smaller than 5 are suppressed (`"suppressed": true`) |
+| `GET /insights/models/attrition` | Active model version: metrics, features, training data note, model card | OA, HR | FR-PRED-06 |
+
+There is no endpoint that writes employment data based on a score. Scoring runs only in the weekly worker job.
+
+### 6.6 Module 14 — AI performance and skills intelligence
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `POST /reviews/{id}/draft` | AI review draft from OKRs and check-ins → `{summary, strengths, development_areas}` | Reviewer (MG T) | FR-SKL-05, H10. Synchronous. **The schema has no rating field.** Saved as an `ai_outputs` row; inserting text into the review is a normal `PATCH` with `used_ai_draft: true`. |
+| `GET/POST /skills` · `PATCH/DELETE /skills/{id}` | Taxonomy with synonyms | Any (read) · HR | FR-SKL-01 |
+| `GET /designations/{id}/skill-requirements` · `POST` (replace list) | Role profile `{requirements: [{skill_id, required_level}]}` | Any (read) · HR | FR-SKL-03 |
+| `GET /employees/{id}/skills` | Skills with status (suggested, confirmed, rejected) | EM (O), MG (T), HR | |
+| `POST /employees/{id}/skills` | Add a skill manually `{skill_id, level}` | EM (O), MG (T), HR | |
+| `POST /employees/{id}/skills/extract` | AI extraction from the parsed resume or a pasted text `{source: "resume"|"text", text?}` (≤ 10,000 characters) | EM (O), HR | FR-SKL-02. Creates `suggested` rows only. |
+| `POST /employee-skills/{id}/confirm` · `/reject` | Decide a suggestion `{level?}` | EM (O), MG (T), HR (H11) | |
+| `GET /employees/{id}/skill-gap` | Gap against the designation's profile (computed in code) | EM (O), MG (T), HR | FR-SKL-03 |
+| `GET /employees/{id}/course-recommendations` | Courses covering gap skills (deterministic match; optional AI rationale) | EM (O), MG (T), HR | FR-SKL-04. Assignment stays a human call (§5.8). |
+
+### 6.7 Module 15 — AI workflow automation and decision support
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /automation-rules` · `POST` · `PATCH/DELETE /automation-rules/{id}` | Rules (trigger type, threshold, action, target role) | OA, HR | FR-AUTO-01. Only the fixed trigger and action types are accepted. |
+| `GET /automation-rules/{id}/executions` | Recent firings: `from`, `to`, `outcome` | OA, HR | FR-AUTO-02 |
+| `POST /leave-requests/{id}/decision-brief` | AI brief for an approver: team coverage, overlapping leave, deadlines → `{summary, facts[], considerations[]}` | MG (T, approver of the request), HR | FR-AUTO-03. **No recommendation field.** Cached per request version. Facts are computed in code and passed to the model. |
+
+---
+
+## 7. Streaming, uploads and asynchronous status
+
+### 7.1 SSE transport rules `[DECISION API-03]`
+
+- **Transport:** `text/event-stream`, consumed with `fetch()` streaming in the SPA, **not** `EventSource`.
+  - `EventSource` cannot send an `Authorization` header and only supports `GET`.
+  - The alternative would put the token in the URL, where it leaks into logs. **Tokens are never put in URLs.**
+- **Headers:** `Cache-Control: no-store`, `X-Accel-Buffering: no`. Caddy is configured to not buffer `/api/v1/copilot/*` and `/api/v1/agent-runs/*/events`.
+- **Event format:** each event has `event:` (type), `id:` (sequence number) and `data:` (one JSON object).
+- **Keep-alive:** a comment line every 15 s.
+- **Timeouts:** idle timeout 60 s with no events. Copilot streams have a hard maximum of 90 s.
+- **Ordering:** errors **after** the stream has started arrive as an `error` event, not an HTTP status. Errors **before** the stream starts (auth, validation, rate limit, disabled, budget) are normal problem+json responses.
+
+### 7.2 Copilot answer stream — `POST /copilot/conversations/{id}/messages`
+
+| Event | `data` | When |
+|---|---|---|
+| `message` | `{user_message_id, assistant_message_id}` | First, after the user message is saved |
+| `status` | `{stage: "routing"|"searching"|"reading"|"writing"}` | Progress for the UI (DESIGN §7.1) |
+| `fact` | `{tool, label, value}` | Deterministic tool results (for example a leave balance), rendered separately from generated text |
+| `sources` | `[{marker, document_title, section_path, page_start}]` | After retrieval, before generation |
+| `token` | `{text}` | Generated text deltas |
+| `citations` | `[{marker, chunk_id, document_id, version_id, document_title, section_path, page_start, excerpt, url}]` | After the stream ends and **server-side citation validation** has run. This is the authoritative list; markers missing from it are removed from the final text. |
+| `replace` | `{content, reason: "invalid_citations"|"not_found"}` | When validation replaces the streamed text (no valid citations), so the UI swaps it for the not-found state |
+| `done` | `{status: "complete"|"not_found", usage: {input_tokens, output_tokens}, degraded: bool}` | Last event on success |
+| `error` | `{type, title, retryable: bool}` | Failure after start (same `type` values as §2.7) |
+
+**Behaviour:**
+- **Not found:** if retrieval finds no relevant passages for a policy question, the server sends `status` → `replace` (fixed not-found text) → `done` **without calling the generator** (PRD FR-RAG-05).
+- **Client disconnect:** generation is cancelled, and the assistant message is saved with `status: stopped` and the text received so far, with no citations. A "Stop" button simply aborts the fetch.
+- **No automatic retry** once the stream has started (§9.5). The user can ask again.
+- **Reconnect:** there is no stream resumption. After a dropped connection the client reloads the conversation with `GET /copilot/conversations/{id}`.
+
+### 7.3 Agent run stream — `GET /agent-runs/{id}/events`
+
+| Event | `data` |
+|---|---|
+| `run` | `{status, node_count, tool_call_count}`, sent first and on every status change |
+| `step` | `{step_index, node, kind, status, summary, started_at, finished_at}` (masked; no payloads) |
+| `actions` | `{pending_count}` when proposals are ready (status `waiting_for_approval`) |
+| `done` | `{status}` when the run ends (`completed`, `completed_with_rejections`, `failed`, `cancelled`) |
+
+- **Source:** the stream reads `agent_runs` and `agent_run_steps` (the database is the source of truth). The worker writes the steps.
+- **Resumption:** `Last-Event-ID` resumes after that step index.
+- **Fallback:** if streaming isn't available, the UI polls `GET /agent-runs/{id}/steps?after_step=n` every 2 s.
+- The stream closes after `done`, or after 10 minutes, after which the client polls.
+
+### 7.4 Uploads
+
+| Purpose | Endpoint | Types (checked by content) | Max size |
+|---|---|---|---|
+| Policy document | `POST /policy-documents`, `…/versions` | PDF, DOCX, MD, TXT | 20 MB |
+| Resume | `POST /candidates`, `/candidates/{id}/resume` | PDF, DOCX | 5 MB |
+| Employee document | `POST /employees/{id}/documents` | PDF, PNG, JPEG | 10 MB |
+| Course material | `POST /courses` (optional file) | PDF | 20 MB |
+| Logo | `PATCH /organisation` (multipart) | PNG, JPEG, SVG (sanitised) | 1 MB |
+| Employee import | `POST /employees/import` | CSV (UTF-8) | 2 MB / 500 rows |
+
+**Rules:**
+- Uploads are stored under tenant-prefixed random keys. The response never contains storage keys.
+- Downloads always go through an authorised endpoint, which issues a **302 to a 5-minute signed URL** with `Content-Disposition: attachment`.
+- Parsing happens only in the worker.
+
+### 7.5 Asynchronous status
+
+| Work | Start | Status resource |
+|---|---|---|
+| Document ingestion | Upload / retry | `GET /policy-documents/{id}/versions/{vid}/status` |
+| Resume parsing | `POST /candidates/{id}/parse` (or on upload) | `GET /candidates/{id}/parsed-resume` (`status`) |
+| Screening | `POST /job-openings/{id}/screening` | `GET /jobs/{job_id}` |
+| Payroll calculation, payslips | `/calculate`, `/lock` | `GET /payroll-runs/{id}` + `GET /jobs/{job_id}` |
+| Agent run | `POST /agent-runs` | `GET /agent-runs/{id}`, `/events`, `/steps` |
+| Employee import | `/import/{preview_id}/commit` | `GET /jobs/{job_id}` |
+
+### 7.6 Approvals inbox
+
+| Method + path | Purpose | Roles |
+|---|---|---|
+| `GET /approvals` | Unified pending items for the caller: leave, regularisation, timesheet, change request, payroll review, agent action. Filters: `type`. Each item has `{type, id, requester, summary, source: "human"|"agent", created_at, link_path}`. | MG, HR (scoped) |
+| `GET /approvals/count` | Badge count by type | Same |
+
+Decisions use each item's own command endpoint. The inbox is read-only (from the view `v_pending_approvals`, DATABASE §7).
+
+### 7.7 Agent action decision rules
+
+- **Allowed transitions:**
+  - `pending → approved | edited | rejected`;
+  - `approved | edited → executed | failed`, set by the worker only.
+- **Repeated or conflicting decisions:**
+  - Repeating the same decision returns 200 with no change.
+  - A different decision on an action that has already been decided returns 409.
+  - Any decision after the run is `cancelled` returns 409.
+- **Who executes:** execution runs **as the deciding HR user**, with their permissions re-checked at execution time. If that user has since lost the permission, the action becomes `failed` with `execution_error: "permission_revoked"`.
+
+### 7.8 No duplicate agent actions
+
+| Risk | Guard |
+|---|---|
+| Two runs for the same hire | One active run per `(subject_type, subject_id)`. The service checks this, backed by a partial unique index (to add to DATABASE.md, `[DECISION API-04]`). |
+| Graph node retried after a crash | Nodes only write run state and proposals. Proposals are upserted by `(agent_run_id, action_type, payload key)`, so a re-run node replaces rather than duplicates. |
+| Resume job enqueued twice | The job key is `run_id`, and the conditional status claim `waiting_for_approval → executing` lets only one worker proceed |
+| Action executed twice | The worker claims each action with a conditional update (`status IN (approved, edited) AND executed_at IS NULL`). The domain write, `executed_at` and the audit entry are committed **in one transaction**. A retry skips executed actions. |
+| Duplicate email | `send_email` inserts into `email_outbox` in that same transaction, so there is exactly one outbox row per action. The SMTP sender is at-least-once (§9.4). |
+| Duplicate employee | `create_employee` checks `work_email` and `employee_code` uniqueness. A conflict fails the action instead of creating a second record. |
+
+---
+
+## 8. Rate limiting
+
+Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public). Exceeding a limit returns `429` + `Retry-After`. The values are `[ASSUMPTION]` starting points, held in code configuration.
+
+| Scope | Limit |
+|---|---|
+| `POST /auth/login` | 5 failures per email in 15 min → 15-minute lockout. 20 requests per IP per minute. |
+| `/auth/password/forgot`, `/auth/invites/*` | 5 per IP per 15 min; 3 per email per hour |
+| `/auth/refresh` | 30 per user per minute |
+| Default (authenticated) | 300 per user per minute |
+| Copilot messages | 20 per user per minute and 200 per user per day |
+| Synchronous AI drafts (JD, questions, review draft, brief, skills extraction) | 10 per user per minute |
+| Screening and parse triggers | 10 per user per minute (each request ≤ 50 applications) |
+| Agent run start | 5 per user per hour |
+| Sensitive reveal | 30 per user per hour (also audited) |
+| Uploads | 30 per user per hour |
+| Exports (CSV) | 10 per user per hour |
+
+**Further limits:**
+- **Tenant budget:** AI calls are also bounded by the tenant's monthly token budget (FR-LLM-07). This is independent of request rate.
+- **Concurrency:** at most 2 open SSE streams per user. A third returns 429.
+
+---
+
+## 9. External APIs
+
+### 9.1 Provider layer (applies to every LLM call)
+
+| Concern | Rule |
+|---|---|
+| Access | Only through the internal `LLMClient` (ARCHITECTURE §10.2). Feature code never imports provider SDKs. |
+| Credentials | `ANTHROPIC_API_KEY` and `GEMINI_API_KEY` exist only in the API and worker containers. They are never returned, logged or sent to the browser. |
+| Routing | Per feature key: primary provider/model and fallback provider/model, set in code configuration and overridable by environment. **Model IDs appear only there.** |
+| Data sent | Allow-listed fields only. **No Restricted data** (FR-LLM-08). Resume scoring is blind (identity removed). Untrusted text goes in delimited data blocks. |
+| Logging | One `llm_call_logs` row per call (metadata only). Bodies are stored only while the tenant's debug window is on (7-day purge). |
+| Budget | Redis pre-check before the call; reconciled from actual usage after it |
+| Terms | Use paid API tiers whose terms exclude training on API data. `[ASSUMPTION]` Verify current terms before the demo (PRD NFR-PRV-02). |
+
+### 9.2 Anthropic Claude (Messages API)
+
+| Item | Value |
+|---|---|
+| SDK | Official `anthropic` Python SDK |
+| Default model | `claude-opus-5-5` (configuration only). Per-feature choice after measurement (PRD D-20). |
+| Used for | Copilot answers (streaming), structured extraction and scoring, drafts, agent node steps (as routed) |
+| Structured output | JSON schema via `output_config.format`; strict tool schemas; `tool_choice: auto` (forced tool choice is not supported on current models, so prompts name the tool) |
+| Effort | Set explicitly per feature (the default model's default is `medium`) |
+| Stop reasons | Checked before reading content. `refusal` → `ProviderRefusal` → fallback route. `max_tokens` → truncation error (structured) or a truncated message (stream, `done.status = complete` with a notice). |
+| Prompt caching | `cache_control` on the stable system prompt and tools; cache-read tokens logged |
+| SDK retries | SDK default (2) for connection errors, 408/409/429/5xx, **before any output is received**. No extra retry loop on top. |
+
+### 9.3 Google Gemini (generation and embeddings)
+
+| Item | Value |
+|---|---|
+| SDK | Official `google-genai` Python SDK |
+| Generation | Fallback or primary per feature (decided by the D-20 comparison). Response schema for structured output; function calling normalised to the internal tool-call shape. |
+| Embeddings | `EMBEDDING_MODEL` (`[ASSUMPTION]` `gemini-embedding-001`, verify at implementation) at `EMBEDDING_DIM=768`. Task type `retrieval-document` for chunks and `retrieval-query` for questions. Batches of ≤ 100 texts. |
+| Embedding fallback | **None.** Vectors from different models are not comparable. If embedding fails: ingestion jobs retry with backoff and then mark the version `failed`, and the Copilot falls back to **full-text-only retrieval** for that request (`degraded: true`). |
+| Retries | SDK retry for transient errors, plus the job-level retry for ingestion (max 3, exponential backoff) |
+
+### 9.4 Email (SMTP)
+
+| Item | Value |
+|---|---|
+| Protocol | SMTP with STARTTLS or TLS to a transactional email provider `[ASSUMPTION]` (provider chosen at deployment; any SMTP relay works; Mailpit locally) |
+| Path | Services insert into `email_outbox` **in the same transaction** as the change. The worker job `send_email_outbox` sends. Nothing is sent synchronously from a request. |
+| Templates | `invite`, `password_reset`, `approval_request`, `decision`, `payslip_published`, `welcome` (agent action) |
+| Content rule | No Restricted data and no salary figures in email. Payslip emails contain a link to log in, not the payslip. |
+| Retry | Up to 5 attempts with exponential backoff (1, 5, 15, 60, 240 min), then `failed`. Failures are visible to OA/HR in the email log. |
+| Delivery semantics | At-least-once: a crash between SMTP acceptance and the status update can cause one duplicate. This is acceptable for notifications. Each message has a stable `Message-ID` from `outbox_id`, so mail clients can deduplicate. |
+| Bounces | Not processed in the MVP (no inbound webhook) |
+
+| Method + path | Purpose | Roles |
+|---|---|---|
+| `GET /admin/email-log` | Outbox status: `status`, `from`, `to` (recipient shown masked) | OA, HR |
+| `POST /admin/email-log/{id}/retry` | Re-queue a `failed` email | OA, HR |
+
+### 9.5 LLM failure handling
+
+| Failure | Detection | Handling |
+|---|---|---|
+| **Timeout** | Per-feature deadline (for example 20 s structured, 30 s drafts, 60 s stream, 90 s hard cap on a Copilot stream) | Treated as a provider failure → fallback rule below |
+| **Transient error** (connection, 429, 5xx, overloaded) | SDK error types | SDK retries (2) **only before any output has been received**. Then the fallback provider is tried once, if configured for the feature. |
+| **Refusal** | `stop_reason = refusal` / safety block | Fallback provider once. If that also refuses, return a "can't help with that" message; for drafts, the manual path. |
+| **Circuit open** | 5 failures in 60 s per provider (Redis) | Route directly to the fallback for 2 minutes. `X-AI-Degraded` is set. |
+| **Invalid output** | Pydantic or semantic validation | **One** repair attempt with the validation error appended, then `502 ai-output-invalid` → manual-entry state |
+| **Budget exhausted / disabled** | Pre-check | No call is made: `403 ai-budget-exceeded` / `409 ai-disabled` |
+| **Both providers down** | After the fallback fails | `503 ai-unavailable` + `Retry-After`. Background jobs retry with backoff (max 3), then `failed` with a visible reason. |
+
+**When retries are safe:**
+
+| Situation | Retry? | Why |
+|---|---|---|
+| Before the first streamed token | Yes (SDK, then fallback) | Nothing has been shown or stored |
+| After the first streamed token | **No** | The user has seen partial output. Error event; the user decides whether to ask again. |
+| Structured extraction, scoring, drafts | Yes | Pure functions of their input. Results are cached or upserted by input hash, so a repeat doesn't duplicate. |
+| Agent graph nodes | Yes (from the checkpoint) | Nodes have no side effects outside run state (§7.8) |
+| Agent action execution | **No blind retry.** Execution is claimed once; a failed action becomes `failed` with its error, and only a human-initiated run retry re-attempts **unexecuted** actions. | Consequential writes |
+| Payroll, leave, attendance | Not applicable | No LLM is involved |
+
+**Not done:** there is no silent model downgrade, no cross-provider retry of the same streamed answer after output has started, and no retry that could produce a second agent side effect.
+
+### 9.6 Object storage (S3-compatible)
+
+- **Store:** MinIO locally, any S3-compatible store in deployment.
+- **Access:** the server uses an access key and secret held only in server environment variables.
+- **Browser access:** only 5-minute presigned `GET` URLs generated by the API. The browser never uploads directly to storage in the MVP, because all uploads pass through the API for type and size validation.
+- **Failure:** if storage is unavailable, uploads and downloads return `503 storage-unavailable`. Ingestion jobs retry.
+
+---
+
+## 10. Webhooks
+
+| Direction | MVP | Reason |
+|---|---|---|
+| Inbound (email bounces, provider callbacks) | **None** | No feature needs them. Email bounces are out of scope, and LLM calls are synchronous or polled. |
+| Outbound (to customer systems) | **None** | There are no third-party integrations in scope (PRD). |
+| `[FUTURE]` | Signed outbound webhooks (HMAC-SHA256, timestamped, retried) for events such as `employee.created` and `payroll_run.locked`, and inbound bounce handling | Only if an integration requirement appears |
+
+---
+
+## 11. Data privacy in the API
+
+### 11.1 Response shaping and masking
+
+| Data class (DATABASE §9.1) | API behaviour |
+|---|---|
+| Restricted | Hints only (`pan_hint`, last 4). Full value only from a `reveal` endpoint: permission check, audit entry, `no-store`. Never in list responses, exports (except the payroll register's net pay), notifications, emails, SSE events or AI inputs. |
+| Confidential | Returned only to roles with the PRD §14 permission. Payroll amounts go to HR and the owning employee. Attrition data goes to OA and HR (individual views audited); managers get aggregates with groups of 5 or more. |
+| Personal | Directory fields go to the organisation. Phone is masked for non-HR viewers. Candidate data goes to HR and RC only. |
+
+### 11.2 AI boundary
+
+- Context builders take typed objects and **cannot access encrypted fields**.
+- Copilot tools act **as the calling user**, with the same permission checks as the REST endpoints. A manager's `get_team_on_leave` uses team scope.
+- Retrieval filters by audience **inside the same SQL query, under RLS**.
+- Agent step details returned by the API are **masked** (no raw payloads with personal data in the timeline).
+
+### 11.3 Audited API actions
+
+These are written in the same transaction as the action: `actor`, `source`, `action`, `entity`, `outcome`, and `changes` with sensitive values marked "changed".
+
+- **Auth and users:** login failures and lockouts; role changes; deactivation and reactivation.
+- **Employees:** employee create, status change and exit; any `reveal`; sensitive field updates; change-request decisions.
+- **Pay and leave:** salary assignment create and reveal; statutory rule changes; payroll approve, lock, publish and register export; leave adjustments.
+- **Recruitment:** application stage changes; score overrides.
+- **Approvals and AI:** agent run start and cancel; each action decision and execution; AI settings changes.
+- **Insights:** attrition list and individual views.
+- **Admin and data:** retention runs; audit exports.
+- **Denials:** permission denials on sensitive endpoints (`outcome: denied`).
+
+| Method + path | Purpose | Roles |
+|---|---|---|
+| `GET /audit-log` | Filters: `actor_user_id`, `entity_type`, `entity_id`, `action`, `from`, `to`, `q` | OA, HR (R) (FR-AUD-02) |
+| `GET /audit-log/export.csv` | Same filters, maximum 50,000 rows | OA, HR (the export itself is audited) |
+
+There are no endpoints that edit or delete audit entries (FR-AUD-03).
+
+### 11.4 Privacy and compliance endpoints
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /me/data-export` | Own personal data as JSON (profile, attendance, leave, payslip list, reviews shared with them, skills, Copilot conversations) | Any (O) | FR-CMP-02 `[SHOULD]`. Restricted values are included **only** with `?include_restricted=true` (re-authentication with password required, audited). |
+| `GET /admin/retention` · `PATCH` | Retention settings per category | OA | |
+| `POST /admin/retention/run` | Run the retention purge now (otherwise it runs daily) | OA | FR-CMP-03 `[SHOULD]`. 202 + job. Audited. |
+
+### 11.5 Logging rules
+
+- **Request logs:** method, route template (not the raw URL), status, duration, `request_id`, `org_id`, `user_id`.
+- **Never logged:** bodies, query strings with personal data, tokens, cookies, `Authorization` headers.
+- Sentry is configured with personal-data scrubbing.
+
+---
+
+## 12. Environment variables
+
+**Server only.** Every variable below is read by the API and worker through one typed `Settings` object. **The app refuses to start** if a required variable is missing or invalid (ARCHITECTURE §11).
+
+| Group | Variable | Req. | Purpose |
+|---|---|---|---|
+| App | `APP_ENV` | ✔ | `local`, `test`, `staging`, `production` |
+| | `APP_BASE_URL` | ✔ | Public origin; used for email links and the `Origin` check |
+| | `LOG_LEVEL` | | Default `INFO` |
+| | `ALLOWED_ORIGINS` | | `local` only (Vite dev server). Rejected in `staging` and `production`. |
+| | `API_DOCS_ENABLED` | | Default `true` in local and staging, `false` in production |
+| Database | `DATABASE_URL` | ✔ | App role (`hrflow_app`) |
+| | `DATABASE_PLATFORM_URL` | ✔ | Platform role (`hrflow_platform`) for `/platform/*` |
+| | `DATABASE_MIGRATION_URL` | ✔ (migrate job only) | Owner role; **not** given to the API or worker containers |
+| | `DB_POOL_SIZE` | | Default 10 |
+| Redis | `REDIS_URL` | ✔ | Includes password |
+| Auth | `JWT_SECRET` | ✔ | ≥ 32 random bytes |
+| | `ACCESS_TOKEN_TTL_MIN` | | Default 15 |
+| | `REFRESH_TOKEN_TTL_DAYS` | | Default 7 |
+| | `INVITE_TOKEN_TTL_HOURS`, `RESET_TOKEN_TTL_MIN` | | Default 72, 30 |
+| Encryption | `FIELD_ENCRYPTION_KEYS` | ✔ | `key_id:base64key` list, for rotation |
+| | `FIELD_ENCRYPTION_ACTIVE_KEY_ID` | ✔ | |
+| Storage | `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` | ✔ | |
+| | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | ✔ | |
+| | `SIGNED_URL_TTL_SEC` | | Default 300 |
+| Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM` | ✔ | |
+| AI | `ANTHROPIC_API_KEY` | ✔ (if any feature routes to Claude) | |
+| | `GEMINI_API_KEY` | ✔ | Required for embeddings |
+| | `AI_ROUTING_OVERRIDES` | | Optional JSON: per-feature provider and model overrides (validated against known feature keys) |
+| | `AI_DEFAULT_MONTHLY_TOKEN_BUDGET` | ✔ | Default for new tenants (amount pending PRD D-16) |
+| | `EMBEDDING_MODEL`, `EMBEDDING_DIM` | ✔ | `EMBEDDING_DIM` must equal the database column dimension (768); checked at start |
+| ML | `ATTRITION_MODEL_VERSION` | ✔ (worker) | Active model artefact |
+| Observability | `SENTRY_DSN` | | Optional |
+| Bootstrap | `BOOTSTRAP_SUPERADMIN_EMAIL`, `BOOTSTRAP_SUPERADMIN_PASSWORD` | First deploy only | Forced password change on first login; remove after bootstrap |
+
+**Frontend (build-time, public):**
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_BASE_URL` | Default `/api/v1` (same origin) |
+| `VITE_APP_ENV` | For display only (environment badge) |
+
+**Rules:**
+- The frontend bundle contains **no secrets**. Anything prefixed `VITE_` is public by definition. CI fails if a `VITE_` variable name contains `KEY`, `SECRET`, `TOKEN` or `PASSWORD`.
+- Rate limits, timeouts and routing defaults live in code configuration, not the environment.
+
+---
+
+## 13. Failure handling (non-AI)
+
+| Dependency | Failure | Behaviour |
+|---|---|---|
+| PostgreSQL | Unavailable | `503`; `/health/ready` fails; no partial writes (single transaction per request) |
+| Redis | Unavailable | **Fail closed** for login lockout and rate limits on auth endpoints (503). Permission cache falls back to the database. Other rate limits fail open with a logged warning. Jobs: the `background_jobs` row is committed with the change and enqueued after commit; if the enqueue fails, a periodic sweep re-enqueues `queued` rows. |
+| Worker down | Jobs not processed | Requests still succeed with `202`. Jobs stay `queued` and the UI shows the queued state. The platform health endpoint shows queue depth. |
+| Object storage | Unavailable | `503 storage-unavailable` for uploads and downloads |
+| SMTP | Unavailable | Outbox retries; no user-facing failure |
+
+| Method + path | Purpose | Roles |
+|---|---|---|
+| `GET /health/live` | Process up | Public (no details) |
+| `GET /health/ready` | Database, Redis and storage reachable | Internal (Caddy and Compose health checks); returns no details publicly |
+| `GET /platform/health` | Service status, queue depth, failed jobs (24 h), provider circuit state | SA |
+
+---
+
+## 14. Supporting module endpoints
+
+| Method + path | Purpose | Roles | Notes |
+|---|---|---|---|
+| `GET /notifications` | Own notifications: `unread_only` | Any (O) | FR-NOT-01 |
+| `GET /notifications/unread-count` | Bell badge | Any (O) | Polled every 60 s (no SSE) |
+| `POST /notifications/{id}/read` · `POST /notifications/read-all` | Mark read | Any (O) | |
+| `GET /dashboard` | Role-based home widgets in one call: employee (balances, today, tasks, pending), manager (team today, approvals, team on leave), HR/OA (headcount, joiners and exits, attrition rate, leave utilisation, payroll cost trend, open positions) | Any (shaped by role) | FR-ANL-01. Deterministic SQL. Cached 60 s per user. |
+| `GET /analytics/{report}` | `report` ∈ `headcount`, `leave-utilisation`, `payroll-cost`, `recruitment-funnel`, `attendance`; filters `from`, `to`, `department_id` | OA, HR (org), MG (T), RC (recruitment only) | Whitelisted reports only |
+| `GET /jobs/{id}` | Background job status | The user who enqueued it, OA, HR | §2.5 |
+| `GET /files/{id}/download` | 302 to a signed URL for files without a domain endpoint (course material, logo) | Readers of the owning resource | |
+| `GET /platform/tenants` · `POST` · `PATCH /platform/tenants/{id}` | Create a tenant (with the first Org Admin invite), suspend, reactivate | SA | FR-ADM-02. No access to tenant employee data. |
+| `GET /platform/ai-usage` | Aggregate usage per tenant (tokens, cost, calls) | SA | FR-LLM-09 |
+
+---
+
+## 15. Traceability: journeys → endpoints
+
+| Journey (PRD §6) | Key endpoints |
+|---|---|
+| J1 Organisation onboarding | `POST /platform/tenants` → `/auth/invites/accept` → `/organisation/settings`, `/departments`, `/users/invite` |
+| J2 Employee onboarding | `POST /employees` (invite) → `/employees/{id}/salary-assignments` → `/employees/{id}/leave-policy` |
+| J3 Leave request | `/leave-requests/preview` → `POST /leave-requests` → `/approvals` → `/leave-requests/{id}/decision-brief` → `/approve` |
+| J4 Attendance | `/me/attendance/check-in` / `check-out` → `/regularisations` → `/approve` |
+| J5 Payroll run | `POST /payroll-runs` → `/calculate` → `/results` → `/adjustments` → `/submit-review` → `/approve` → `/lock` → `/publish` → `/me/payslips` |
+| J6 Copilot question | `POST /copilot/conversations/{id}/messages` (SSE) → `/policy-documents/{id}/download` (citation) |
+| J7 Hiring with AI screening | `/job-openings` → `/candidates` → `/candidates/{id}/parse` → `/job-openings/{id}/screening` → `/applications/{id}/score` → `/applications/{id}/stage` |
+| J8 Agentic onboarding | `POST /agent-runs` → `/events` (SSE) → `/actions` → `/actions/{aid}/approve|edit|reject` → `/agent-runs/{id}` |
+| J9 Performance and skills | `/objectives` → `/key-results/{id}/check-ins` → `/reviews/{id}/draft` → `PATCH /reviews/{id}/manager` → `/employees/{id}/skills/extract` → `/employee-skills/{id}/confirm` → `/course-assignments` |
+
+---
+
+## 16. Decisions needing your approval
+
+| ID | Decision | Recommendation |
+|---|---|---|
+| API-01 | Job openings path | Use `/job-openings`. `/jobs` stays the background-job resource (ARCHITECTURE §9.2 used `/jobs` for both; that collides). |
+| API-02 | Command syntax for reveal | `POST …/sensitive/{field}/reveal`, matching every other command sub-resource, instead of the `:reveal` suffix in ARCHITECTURE §7.2 |
+| API-03 | Streaming transport | SSE over `fetch()` for both the Copilot and agent runs; no tokens in URLs; a polling fallback for agent runs. WebSockets are not needed. |
+| API-04 | Idempotency approach | State-machine commands, unique constraints and job keys instead of a generic `Idempotency-Key` store. **Requires one DATABASE.md addition:** a partial unique index on `agent_runs (organisation_id, subject_type, subject_id) WHERE status IN ('running','waiting_for_approval','executing')`, and a uniqueness key for proposals per run. |
+| API-05 | Rate-limit values (§8) | Approve as starting values; tune from logs after the 30 Jan review |
+| API-06 | No webhooks in the MVP | Confirm (no integration in scope) |
+| API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |
