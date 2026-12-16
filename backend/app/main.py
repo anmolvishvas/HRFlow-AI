@@ -1,0 +1,44 @@
+"""FastAPI application factory (ARCHITECTURE §3, §4)."""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.core import health
+from app.core.config import Settings, get_settings
+from app.core.db import create_engine
+from app.core.errors import register_error_handlers
+from app.core.logging import RequestContextMiddleware, configure_logging
+from app.core.redis import create_redis
+from app.core.routing import API_PREFIX
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.db_engine = create_engine(settings)
+        app.state.redis = create_redis(settings)
+        try:
+            yield
+        finally:
+            await app.state.redis.aclose()
+            await app.state.db_engine.dispose()
+
+    docs = settings.docs_enabled
+    app = FastAPI(
+        title="HRFlow AI API",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url=f"{API_PREFIX}/docs" if docs else None,
+        redoc_url=None,
+        openapi_url=f"{API_PREFIX}/openapi.json" if docs else None,
+    )
+    app.state.settings = settings
+    app.add_middleware(RequestContextMiddleware)
+    register_error_handlers(app)
+    app.include_router(health.router)
+    return app
