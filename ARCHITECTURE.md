@@ -1,6 +1,6 @@
 # HRFlow AI — Architecture (ARCHITECTURE.md)
 
-> **Status:** Draft v0.1. Awaiting owner approval (see §20).
+> **Status:** v0.2. All architecture decisions (A-01 to A-13) approved by the owner on 16 Dec 2026 (see §20).
 > **Date:** 16 Dec 2026
 > **Sources of truth:** `PRD.md` (what to build) and `DESIGN.md` (how it looks and behaves). This document defines **how it is built**. If this document conflicts with the PRD on scope, the PRD wins.
 
@@ -957,20 +957,22 @@ manual "Deploy" workflow (environment approval) → SSH to VM →
 
 ---
 
-## 20. Decisions needing your approval
+## 20. Architecture decisions
 
-| ID | Decision | Recommendation |
+All decisions below were **approved as recommended** by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
-| A-01 | Job queue library | arq behind an `enqueue()` wrapper (SAQ as the fallback) |
-| A-02 | Error tracking | Sentry free tier with PII scrubbing (optional) |
-| A-03 | Charts | Chart.js via vue-chartjs |
-| A-04 | Enforce module boundaries in CI | import-linter contracts (lightweight) |
-| A-05 | JWT signing | HS256, single service |
-| A-06 (= PRD D-06) | Tenant isolation | Shared schema + application `organisation_id` scoping + Postgres RLS (FORCE), with a non-owner app role |
-| A-07 | Environments | Staging on the VM from 30 Jan, promoted to production for 27 Feb (one VM) |
-| A-08 | Postgres hosting | Self-hosted on the VM (pgvector image) with nightly encrypted backups. Managed Postgres if budget allows and pgvector is supported. |
-| A-09 (= PRD D-08) | Embeddings | Gemini embedding model at 768 dimensions, recorded per chunk |
-| A-10 (= PRD D-09) | Retrieval | Hybrid pgvector HNSW + Postgres full-text, fused with RRF, plus a relevance gate; no reranker unless the evals show a need |
-| A-11 | Citation mechanism | Own `[n]` marker scheme + server-side validation, provider-neutral, rather than provider-native citation features |
-| A-12 | DB driver | psycopg 3 for both SQLAlchemy and the LangGraph checkpointer |
-| A-13 | Python and frontend tooling | uv + ruff + mypy; pnpm + ESLint + vue-tsc |
+| A-01 | Job queue library | ✅ arq behind an `enqueue()` wrapper (SAQ as the fallback) |
+| A-02 | Error tracking | ✅ Sentry free tier with PII scrubbing (optional) |
+| A-03 | Charts | ✅ Chart.js via vue-chartjs |
+| A-04 | Enforce module boundaries in CI | ✅ import-linter contracts (lightweight) |
+| A-05 | JWT signing | ✅ HS256, single service |
+| A-06 (= PRD D-06) | Tenant isolation | ✅ Shared schema + application `organisation_id` scoping + Postgres RLS (FORCE), with a non-owner app role |
+| A-07 | Environments | ✅ Staging on the VM from 30 Jan, promoted to production for 27 Feb (one VM) |
+| A-08 | Postgres hosting | ✅ Self-hosted on the VM (pgvector image) with nightly encrypted backups. Managed Postgres if budget allows and pgvector is supported. |
+| A-09 (= PRD D-08) | Embeddings | ✅ Gemini embedding model at 768 dimensions, recorded per chunk |
+| A-10 (= PRD D-09) | Retrieval | ✅ Hybrid pgvector HNSW + Postgres full-text, fused with RRF, plus a relevance gate; no reranker unless the evals show a need |
+| A-11 | Citation mechanism | ✅ Own `[n]` marker scheme + server-side validation, provider-neutral, rather than provider-native citation features |
+| A-12 | DB driver | ✅ psycopg 3 for both SQLAlchemy and the LangGraph checkpointer |
+| A-13 | Python and frontend tooling | ✅ uv + ruff + mypy; pnpm + ESLint + vue-tsc |

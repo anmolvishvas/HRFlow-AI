@@ -1,7 +1,7 @@
 # HRFlow AI — Product Requirements Document (PRD)
 
 > **Working name:** HRFlow AI — An Intelligent Human Resource Management and Workforce Intelligence Platform Powered by Generative AI, Large Language Models and Autonomous AI Agents
-> **Document status:** Draft v0.2 — module tiering approved (16 Dec 2026); other decisions in §17 still open
+> **Document status:** Draft v0.3 — module tiering approved; D-06, D-08, D-09 and D-15 decided through ARCHITECTURE.md (16 Dec 2026); other decisions in §17 still open
 > **Date:** 16 Dec 2026
 > **Owner:** Project author (solo developer)
 > **Context:** MCA Semester 4 Major Project, Parul University. Independent project built outside any employer; it contains no confidential employer information and must never reference any.
@@ -878,16 +878,16 @@ Every tenant-owned entity carries `id` (UUID), `organisation_id`, `created_at`, 
 | D-03 | Incorporate feedback from the 12 Dec analysis review | Share it; update this PRD before 9 Jan. |
 | D-04 | Module 15 vs module 12 overlap | Keep both with the split in §7.15. Merge 15 into 12 if behind. |
 | D-05 | Module tiering (§5.2) | ✅ **Approved** as proposed (16 Dec 2026). |
-| D-06 | Tenant isolation mechanism | Shared schema plus `organisation_id` plus Postgres RLS as a second layer. |
+| D-06 | Tenant isolation mechanism | ✅ **Decided** (ARCHITECTURE A-06, 16 Dec 2026): shared schema plus `organisation_id` plus Postgres RLS as a second layer. |
 | D-07 | TDS handling | Manual monthly TDS entry; full computation out of scope. |
-| D-08 | Embedding provider | Gemini embeddings, with the model and dimension fixed per index. |
-| D-09 | Retrieval method | Hybrid (pgvector plus Postgres full-text). Reranking only if the evaluation shows it is needed. |
+| D-08 | Embedding provider | ✅ **Decided** (ARCHITECTURE A-09, 16 Dec 2026): Gemini embeddings at 768 dimensions, with the model and dimension fixed per index. |
+| D-09 | Retrieval method | ✅ **Decided** (ARCHITECTURE A-10, 16 Dec 2026): hybrid (pgvector plus Postgres full-text). Reranking only if the evaluation shows it is needed. |
 | D-10 | Blind-scoring field list | As listed in FR-AIR-02 (including institution names). |
 | D-11 | Org Admin access to sensitive data and payroll approval | No. Separation of duties. |
 | D-12 | Attrition model training data | Train on a documented synthetic dataset generated from HRFlow's own schema, with openly stated assumptions. Alternatively a public dataset mapped to our features, provided its licence permits academic use and its feature mismatch is documented. Either way, label it a **pipeline demonstration**, not a validated predictor. |
 | D-13 | Manager visibility of attrition risk | Team aggregate only. |
 | D-14 | Decision brief gives no recommendation | Confirm: facts and policy only. |
-| D-15 | Background job library | A lightweight async Redis queue (arq or RQ), not Celery. |
+| D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): arq behind an `enqueue()` wrapper, with SAQ as the fallback. Not Celery. |
 | D-16 | Monthly LLM budget cap | Please state an amount. |
 | D-17 | Vue component library | A headless or accessible primitives library plus Tailwind. |
 | D-18 | Email provider | Any transactional provider with a free tier; Mailpit for development. |
