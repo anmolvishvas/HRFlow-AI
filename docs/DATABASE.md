@@ -1668,3 +1668,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-06 | Statutory rules per tenant (not global) | Seed per organisation, so every table is uniformly tenant-scoped and each tenant can configure its own |
 | DB-07 | Retention defaults (§9.6) | Approve as starting values; review against the institution's guidance before final submission |
 | DB-08 | Stricter checks added by migration 0002 | `users.token_version` ≥ 1; `files.sha256` exactly 32 bytes; `organisation_settings.working_days` 1–7 entries; `ai_features` and `retention_days` must be JSON objects. Approved by the owner on 16 Dec 2026. |
+| DB-09 | Defaults and check added by migration 0003 | `background_jobs.status` defaults to `queued`; `attempts` defaults to 0 and is ≥ 0. Approved by the owner on 16 Dec 2026. |

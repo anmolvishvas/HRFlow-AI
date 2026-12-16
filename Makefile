@@ -6,7 +6,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose/compose.yml -f infra/
 BACKEND := cd backend && uv run --env-file ../.env
 FRONTEND := cd frontend && pnpm
 
-.PHONY: help env dev up down logs services migrate db-reset install lint format type test check \
+.PHONY: help env dev up down logs services migrate seed db-reset install lint format type test check \
         backend-lint backend-format backend-type backend-test \
         frontend-lint frontend-format frontend-type frontend-test frontend-build
 
@@ -33,6 +33,9 @@ services: env ## Start only Postgres and Redis (for running tests on the host)
 
 migrate: env ## Apply database migrations (owner role)
 	$(COMPOSE) run --rm --build migrate
+
+seed: env ## Load the synthetic demo data (local and staging only; safe to repeat)
+	$(COMPOSE) run --rm --build api python -m app.seed
 
 db-reset: ## Delete the local database volume (all local data); `make dev` recreates it
 	$(COMPOSE) down
