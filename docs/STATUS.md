@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 3, part 4: rate limits and lockout).
+> **Last updated:** 16 Dec 2026 (Phase 3, part 5: login, refresh and logout).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -30,16 +30,16 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | ID | Requirement (short) | Priority | Status | Evidence | Notes |
 |---|---|---|---|---|---|
-| FR-AUTH-01 | Email + password login | MUST | Partial | `backend/tests/unit/test_security.py` | Argon2id hashing and the password policy (minimum 10, maximum 128, common-password list) exist. No login endpoint or users' password storage yet. |
-| FR-AUTH-02 | JWT access token (short-lived, ~15 min) plus a rotating refresh token (~7 days) in an httpOnly, Secure, Sam… | MUST | Partial | `backend/tests/unit/test_security.py`, `backend/tests/integration/test_auth_functions.py` | HS256 access-token issue and verification (claims sub/org/tv/iat/exp/jti; algorithm pinned; `JWT_SECRET` ≥ 32 bytes enforced at start-up) and opaque-token generation with SHA-256 hashing exist. `refresh_tokens` table with database functions for issue, lookup, atomic rotation within a family, and revocation. No auth service, cookie or endpoints yet. |
-| FR-AUTH-03 | Logout revokes the refresh token server-side | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | Database functions revoke a token family or all of a user's tokens. No logout endpoint yet. |
+| FR-AUTH-01 | Email + password login | MUST | Partial | `backend/tests/integration/test_auth_sessions.py`, `backend/tests/unit/test_security.py` | `POST /auth/login` works against real services: Argon2id check, one generic 401 for every failure, constant-time path for unknown emails, lockout, per-IP limit, inactive user or organisation refused, audit. Login page (UI) pending. Super Admin login not yet supported. |
+| FR-AUTH-02 | JWT access token (short-lived, ~15 min) plus a rotating refresh token (~7 days) in an httpOnly, Secure, Sam… | MUST | Partial | `backend/tests/integration/test_auth_sessions.py`, `backend/tests/unit/test_security.py` | Access token in the response body; refresh token in an `HttpOnly; Secure; SameSite=Strict` cookie on `/api/v1/auth`. `POST /auth/refresh` rotates it (CSRF header and `Origin` check); reusing a rotated token revokes the whole login and is audited. Silent refresh in the UI pending. |
+| FR-AUTH-03 | Logout revokes the refresh token server-side | MUST | Partial | `backend/tests/integration/test_auth_sessions.py` | `POST /auth/logout` revokes the login's token family, clears the cookie and is audited. UI pending. |
 | FR-AUTH-04 | Invitation flow: a single-use, expiring (72 h) tokenised link sent by email; the user sets a password on fi… | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | `user_tokens` table with database functions to issue (superseding earlier links), validate and consume a token exactly once. No invite service, email or endpoints yet. |
 | FR-AUTH-05 | Password reset via a single-use, expiring (30 min) link | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | Same `user_tokens` functions as FR-AUTH-04, purpose `password_reset`. No reset service, email or endpoints yet. |
 | FR-AUTH-06 | RBAC: permission strings mapped to roles, with data scope (own/team/org/platform) enforced in a server-side… | MUST | Partial | `backend/tests/unit/test_permissions.py`, `backend/tests/unit/test_route_permissions.py` | Permission registry with scopes, role grants for the Phase 3 rows of PRD §14 (users and roles, invites, tenants), `require(...)`, and a test that fails if any route lacks a permission declaration (API-08). Other modules' rows are added with their endpoints. Team-scope target resolution (reporting tree) arrives with employees in Phase 4. No endpoint uses `require` yet. |
 | FR-AUTH-07 | Tenant context comes from the authenticated token, never from client-supplied IDs | MUST | Partial | `backend/tests/integration/test_current_user.py` | `current_user` takes the organisation only from the verified token and loads the user inside that organisation's tenant context, so a token naming another organisation is rejected. No endpoints use it yet. |
-| FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Partial | `backend/tests/integration/test_ratelimit.py`, `backend/tests/integration/test_current_user.py` | `core/ratelimit.py`: fixed-window limits in Redis with hashed keys; email lockout after 5 failures in 15 min for 15 min; auth limits fail closed (503) and others fail open when Redis is down. The default 300 per user per minute applies to every signed-in request. The login, refresh and recovery limits are defined but not yet applied: their endpoints come next. Client IP is read from the connection; deployment must enable uvicorn proxy headers behind the reverse proxy. |
+| FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Partial | `backend/tests/integration/test_ratelimit.py`, `backend/tests/integration/test_auth_sessions.py` | Email lockout (5 failures in 15 min → 15 min) and login-per-IP and refresh-per-user limits are applied; default per-user limit on signed-in requests. Recovery limits (forgot password, invites) are applied with those endpoints. Client IP is read from the connection; deployment must enable uvicorn proxy headers. |
 | FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Partial | `backend/tests/integration/test_current_user.py` | Every request checks user status, organisation status and token version from a 60 s Redis cache (database fallback if Redis is down), so deactivation takes effect within 60 s. Nothing yet bumps `token_version` or deactivates users (endpoints pending). |
-| FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Proposed | — | |
+| FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Partial | `backend/tests/integration/test_auth_sessions.py` | Audited: login success, failure and lockout; refresh-token reuse; logout. Failures for unknown emails are logged without the email (API-10). Password reset, role change, deactivation and invite events arrive with their endpoints. |
 | FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Proposed | — | |
 | FR-AUTH-12 | TOTP-based two-factor authentication, optional per user and enforceable per role | COULD | Proposed | — | |
 | FR-AUTH-13 | SSO (Google or Microsoft) | Out of scope | Out of scope | — | |
@@ -280,7 +280,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 ## Known limitations
 
-- No functional endpoints exist yet. Requirements marked Partial have database tables or core building blocks only; everything else is design only.
+- The only working endpoints are login, refresh and logout (no UI yet). Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
 - Super Admin sign-in is not supported yet: `current_user` rejects tokens without an organisation until the platform module adds the Super Admin lookup.
 - `pnpm audit` reports 4 moderate-severity advisories in development dependencies (CI fails only on high or critical); to be reviewed when dependencies are next upgraded.
 
@@ -288,5 +288,4 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
-- API **API-08**: route access declarations and scope coverage (pending the owner's approval).
-- API **API-09**: login lockout wording in §5.1 aligned with §8 (pending the owner's approval).
+- API **API-10**: login response body and login-failure auditing (pending the owner's approval).

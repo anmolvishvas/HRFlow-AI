@@ -60,18 +60,26 @@ class Principal:
 
 
 @dataclass(frozen=True, slots=True)
-class _UserState:
+class UserState:
     status: str
     token_version: int
     organisation_status: str
     roles: tuple[str, ...]
+
+    def allows(self, token_version: int) -> bool:
+        """Whether a session with `token_version` may act (API §3.2 step 3)."""
+        return (
+            self.status == "active"
+            and self.organisation_status == "active"
+            and self.token_version == token_version
+        )
 
 
 def _cache_key(context: TenantContext) -> str:
     return f"auth:principal:{context.organisation_id}:{context.user_id}"
 
 
-async def _cached_state(redis: Redis, context: TenantContext) -> _UserState | None:
+async def _cached_state(redis: Redis, context: TenantContext) -> UserState | None:
     # API §13: if Redis is unavailable, the permission cache falls back to the database.
     try:
         raw = await redis.get(_cache_key(context))
@@ -81,12 +89,12 @@ async def _cached_state(redis: Redis, context: TenantContext) -> _UserState | No
     if raw is None:
         return None
     data: dict[str, Any] = json.loads(raw)
-    return _UserState(
+    return UserState(
         data["status"], data["token_version"], data["organisation_status"], tuple(data["roles"])
     )
 
 
-async def _store_state(redis: Redis, context: TenantContext, state: _UserState) -> None:
+async def _store_state(redis: Redis, context: TenantContext, state: UserState) -> None:
     payload = {
         "status": state.status,
         "token_version": state.token_version,
@@ -99,14 +107,17 @@ async def _store_state(redis: Redis, context: TenantContext, state: _UserState) 
         _log.warning("principal_cache_unavailable")
 
 
-async def _load_state(db: Database, context: TenantContext) -> _UserState | None:
-    # Runs inside the token's organisation, so RLS hides a user of any other
-    # organisation and a forged `org` claim finds nothing.
+async def load_user_state(db: Database, context: TenantContext) -> UserState | None:
+    """The user's status, token version and roles, and the organisation's status.
+
+    Runs inside the given organisation, so RLS hides a user of any other
+    organisation and a forged `org` claim finds nothing.
+    """
     async with db.transaction(context) as session:
         row = (await session.execute(_LOAD_STATE, {"user_id": context.user_id})).one_or_none()
     if row is None:
         return None
-    return _UserState(row.status, row.token_version, row.organisation_status, tuple(row.roles))
+    return UserState(row.status, row.token_version, row.organisation_status, tuple(row.roles))
 
 
 async def current_user(
@@ -130,16 +141,12 @@ async def current_user(
     context = TenantContext(organisation_id=claims.organisation_id, user_id=claims.user_id)
     state = await _cached_state(redis, context)
     if state is None:
-        state = await _load_state(request.app.state.db, context)
+        state = await load_user_state(request.app.state.db, context)
         if state is None:
             raise Unauthenticated
         await _store_state(redis, context, state)
 
-    if (
-        state.status != "active"
-        or state.organisation_status != "active"
-        or state.token_version != claims.token_version
-    ):
+    if not state.allows(claims.token_version):
         raise Unauthenticated
 
     structlog.contextvars.bind_contextvars(
