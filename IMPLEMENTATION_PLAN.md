@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Plan (IMPLEMENTATION_PLAN.md)
 
-> **Status:** Draft v0.1, 16 Dec 2026. Awaiting owner approval (see §6).
+> **Status:** v0.2, 16 Dec 2026. All decisions in §6 (PL-01 to PL-05) approved as recommended.
 > **Sources of truth:**
 > - `PRD.md`: tiers §5, the 30 Jan definition §5.3, cut order §5.4, journeys §6, delivery plan §20.
 > - `ARCHITECTURE.md`: structure §3–§4, AI §10, testing §16, deployment §17, checklist §18.
@@ -17,7 +17,7 @@
 
 | Item | Value |
 |---|---|
-| Developer capacity | **25 h/week** (PRD D-02). Holiday weeks (21 Dec–3 Jan) are planned at **20 h** `[ASSUMPTION]`. |
+| Developer capacity | **25 h/week** (PRD D-02). Holiday weeks (21 Dec–3 Jan) are planned at **20 h** (PL-05, confirmed). |
 | Remaining window | 16 Dec 2026 → 13 Mar 2027: about **295 h** (week 3 remainder ≈ 14 h, two holiday weeks at 20 h, nine weeks at 25 h, final week 20 h) |
 | Reserved for documents, report, reviews, viva | About **45 h** (PRD §5.1), spread as 1–2 h/week plus most of the last two weeks |
 | Available for build and test | About **250 h** |
@@ -215,7 +215,7 @@ Total ≈ 290 h of build and test (including ≈ 30 h of SHOULD items inside the
   - ERD, API outline and the docs are presented.
   - `STATUS.md` shows modules 1–2 as `Implemented` or `Partial`, with exact gaps.
 
-### Phase 5 — Walking-skeleton staging deployment `[DECISION PL-01]`
+### Phase 5 — Walking-skeleton staging deployment `[PL-01]`
 
 - **Goal:** prove the deployment path a month early, so 30 Jan is not the first deploy.
 - **Prerequisites:** Phase 3 (an app worth deploying). It can overlap Phase 4.
@@ -597,12 +597,14 @@ Tenant isolation, RBAC, audit logging, human-approval gates, citations in RAG, a
 
 ---
 
-## 6. Decisions needing your approval
+## 6. Decisions
 
-| ID | Decision | Recommendation |
+All approved as recommended by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
 | PL-01 | Deploy a walking skeleton to staging in week 7 (mid-January) instead of in week 9 as implied by PRD §20 | Approve. It removes the biggest late surprise before the 30 Jan review. |
 | PL-02 | Feature freeze from **24 Feb** (PRD §20 says 20 Feb) | Approve. February is overcommitted; Phase 20 still has 3–4 days before the review. |
 | PL-03 | Order of Tier 3 slices: skills → attrition → timesheets → automation (the reverse of the cut order, so cuts remove the last-built slices first) | Approve |
 | PL-04 | SHOULD items (employee documents, change requests, org chart, CSV import, JD draft, interview questions, pre-ranking, review cycles, register export, my-data export) are built **only** when the current week's milestone is met | Approve |
-| PL-05 | Holiday weeks (21 Dec–3 Jan) planned at 20 h instead of 25 h | Confirm your real availability |
+| PL-05 | Holiday weeks (21 Dec–3 Jan) planned at 20 h instead of 25 h | Confirmed: 20 h/week for those two weeks |
