@@ -37,6 +37,9 @@ ignore = ["N818"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101"]
+# The isolation suite runs the same SQL against every table in its fixed registry,
+# so table names (never user input) are interpolated into the statements.
+"tests/isolation/**" = ["S101", "S608"]
 
 [tool.mypy]
 python_version = "3.12"

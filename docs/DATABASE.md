@@ -397,16 +397,16 @@ erDiagram
 | currency | char(3) | N | default `INR`; `CHECK = 'INR'` in the MVP | |
 | financial_year_start_month | smallint | N | 1–12; default 4 | |
 | leave_year_start_month | smallint | N | 1–12; default 1 | |
-| working_days | smallint[] | N | ISO weekdays 1–7; default `{1,2,3,4,5}` | |
+| working_days | smallint[] | N | ISO weekdays 1–7, 1 to 7 entries; default `{1,2,3,4,5}` | |
 | full_day_min_minutes | smallint | N | default 480; > half-day value | |
 | half_day_min_minutes | smallint | N | default 240 | |
 | lop_proration_method | text | N | `calendar_days`, `working_days` (FR-PAY-04) | |
 | logo_file_id | uuid | Y | → files | |
 | ai_enabled | boolean | N | default true (FR-LLM-07 master switch) | |
-| ai_features | jsonb | N | `{feature_key: bool}`, schema `AIFeatureToggles` | |
+| ai_features | jsonb | N | `{feature_key: bool}`, schema `AIFeatureToggles`; must be a JSON object | |
 | ai_monthly_token_budget | bigint | N | > 0 | |
 | llm_debug_logging_until | timestamptz | Y | Prompt bodies are logged only while this is in the future (FR-LLM-06) | |
-| retention_days | jsonb | N | `{category: days}`, schema `RetentionSettings` (§9.6) | |
+| retention_days | jsonb | N | `{category: days}`, schema `RetentionSettings` (§9.6); must be a JSON object | |
 | updated_at | timestamptz | N | | |
 | updated_by | uuid | Y | → users | |
 
@@ -418,7 +418,7 @@ erDiagram
 | password_hash | text | Y | Argon2id encoded string; NULL until the invite is accepted | C |
 | status | text | N | `invited`, `active`, `deactivated` | |
 | is_platform_admin | boolean | N | default false | |
-| token_version | integer | N | default 1; incremented on deactivation, role change or password change (ARCHITECTURE §7.2) | |
+| token_version | integer | N | default 1, ≥ 1; incremented on deactivation, role change or password change (ARCHITECTURE §7.2) | |
 | last_login_at | timestamptz | Y | | |
 
 #### `user_roles` — PRD §4, §14
@@ -1321,7 +1321,7 @@ The CHECK constraints make it **structurally impossible** to record an execution
 | original_name | text | N | Sanitised | P |
 | content_type | text | N | Detected from content | |
 | size_bytes | bigint | N | > 0; limits per purpose | |
-| sha256 | bytea | N | Duplicate detection and parse cache | |
+| sha256 | bytea | N | 32 bytes; duplicate detection and parse cache | |
 | purpose | text | N | `employee_document`, `policy_document`, `resume`, `payslip`, `course_material`, `logo`, `import` | |
 | uploaded_by | uuid | Y | → users | |
 
@@ -1667,3 +1667,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-05 | Composite tenant foreign keys | Yes: `(organisation_id, x_id)` on every tenant-to-tenant FK, as the third isolation layer |
 | DB-06 | Statutory rules per tenant (not global) | Seed per organisation, so every table is uniformly tenant-scoped and each tenant can configure its own |
 | DB-07 | Retention defaults (§9.6) | Approve as starting values; review against the institution's guidance before final submission |
+| DB-08 | Stricter checks added by migration 0002 | `users.token_version` ≥ 1; `files.sha256` exactly 32 bytes; `organisation_settings.working_days` 1–7 entries; `ai_features` and `retention_days` must be JSON objects. Approved by the owner on 16 Dec 2026. |

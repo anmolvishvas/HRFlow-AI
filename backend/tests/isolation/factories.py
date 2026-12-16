@@ -1,0 +1,67 @@
+"""Minimal valid rows for each tenant table, used by the isolation suite.
+
+Each factory inserts one row (and anything it needs) for `org_id` through the
+connection it is given, and returns the new row's key. Data is synthetic.
+"""
+
+import uuid
+from collections.abc import Callable
+
+from sqlalchemy import Connection, text
+
+
+def make_user(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    user_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO users (organisation_id, email, status)
+            VALUES (:org_id, :email, 'active') RETURNING id
+        """),
+        {"org_id": org_id, "email": f"user-{uuid.uuid4().hex[:12]}@example.test"},
+    ).scalar_one()
+    return user_id
+
+
+def make_user_role(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    user_id = make_user(connection, org_id)
+    connection.execute(
+        text("""
+            INSERT INTO user_roles (organisation_id, user_id, role)
+            VALUES (:org_id, :user_id, 'employee')
+        """),
+        {"org_id": org_id, "user_id": user_id},
+    )
+    return user_id
+
+
+def make_file(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    file_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO files (organisation_id, storage_key, original_name, content_type,
+                               size_bytes, sha256, purpose)
+            VALUES (:org_id, :key, 'logo.png', 'image/png', 1, :sha, 'logo')
+            RETURNING id
+        """),
+        {"org_id": org_id, "key": f"org/{org_id}/logo/{uuid.uuid4()}", "sha": bytes(32)},
+    ).scalar_one()
+    return file_id
+
+
+def make_organisation_settings(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    connection.execute(
+        text("""
+            INSERT INTO organisation_settings (organisation_id, lop_proration_method,
+                                               ai_features, ai_monthly_token_budget,
+                                               retention_days)
+            VALUES (:org_id, 'calendar_days', '{}', 1000000, '{}')
+        """),
+        {"org_id": org_id},
+    )
+    return org_id
+
+
+FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
+    "users": make_user,
+    "user_roles": make_user_role,
+    "files": make_file,
+    "organisation_settings": make_organisation_settings,
+}
