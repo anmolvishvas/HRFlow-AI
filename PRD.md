@@ -1,7 +1,7 @@
 # HRFlow AI — Product Requirements Document (PRD)
 
 > **Working name:** HRFlow AI — An Intelligent Human Resource Management and Workforce Intelligence Platform Powered by Generative AI, Large Language Models and Autonomous AI Agents
-> **Document status:** Draft v0.1 — awaiting owner approval
+> **Document status:** Draft v0.2 — module tiering approved (16 Dec 2026); other decisions in §17 still open
 > **Date:** 16 Dec 2026
 > **Owner:** Project author (solo developer)
 > **Context:** MCA Semester 4 Major Project, Parul University. Independent project built outside any employer; it contains no confidential employer information and must never reference any.
@@ -98,7 +98,18 @@ Roles are **additive**: one user can hold several. For example, an HR Manager is
 | → Testing/deployment review | 30 Jan → 27 Feb | 4 weeks | Tier 1 complete; Tier 2 and Tier 3 slices; deployment |
 | → Final submission | 27 Feb → 13 Mar | 2 weeks | Hardening, report, **no new features** |
 
-About **12.5 calendar weeks** remain. `[ASSUMPTION]` About 25–30 focused hours a week, roughly **300–375 hours in total**, including documentation, report writing and the review presentations. `[DECISION D-02]` Please confirm your real weekly hours.
+About **12.5 calendar weeks** remain. **Confirmed capacity (D-02): about 25 hours a week, roughly 310 hours in total.** That total includes documentation, report writing and review presentations.
+
+Estimated budget (planning figures, not commitments):
+
+| Bucket | Share | Hours |
+|---|---|---|
+| Design documents, report, review preparation, demo video | ~15% | ~45 h |
+| Build and test: Tier 1 | ~55% of build | ~145 h |
+| Build and test: Tier 2 | ~30% of build | ~80 h |
+| Build and test: Tier 3 | ~15% of build | ~40 h |
+
+> ⚠️ 25 h a week is the **low end** of the original assumption, so there is no slack. Review progress weekly against this PRD. Start the §5.4 cut order as soon as any phase in §20 slips by more than 3 working days. Do not wait for a review date to find out.
 
 > ⚠️ **Scope flag: 15 modules at uniform depth is unrealistic for one developer in this window.** Even with tiering the plan is tight. It is achievable only if (a) the foundation build starts **before** the design review, (b) Tier 3 modules stay strictly thin, and (c) the cut order in §5.4 is followed without hesitation. "60–70% development" on 30 Jan is defined below as 60–70% of the **tiered** scope, not 60–70% of all 15 modules at full depth. Confirm with your guide that this interpretation is acceptable.
 >
@@ -131,7 +142,7 @@ About **12.5 calendar weeks** remain. `[ASSUMPTION]` About 25–30 focused hours
 | 15 | AI Workflow Automation & Decision Support | **Tier 3** | It **overlaps with 12**; see `[DECISION D-04]`. Slice: deterministic rule-based automations (scheduled triggers → notifications or tasks) plus an AI "decision brief" on pending approvals. |
 | — | Supporting: documents, notifications, analytics dashboards, audit logs, compliance, admin | **Tier 1 for audit logs and notifications; Tier 2 for the rest** | Audit logging is a non-negotiable principle and must be built into the foundation. The others are built incrementally as modules need them. |
 
-`[DECISION D-05]` Approve, or amend, this tiering.
+**D-05: Approved by the owner on 16 Dec 2026.** The tiering above is binding. Changing it requires an update to this PRD.
 
 ### 5.3 Definition of "60–70% complete" for the 30 Jan review
 
@@ -863,10 +874,10 @@ Every tenant-owned entity carries `id` (UUID), `organisation_id`, `created_at`, 
 | ID | Decision | Recommendation |
 |---|---|---|
 | D-01 | Custom roles in the MVP? | No. Six fixed roles. |
-| D-02 | Realistic weekly hours available? | Please state them. The plan assumes 25–30 h a week. |
+| D-02 | Realistic weekly hours available? | ✅ **Decided:** about 25 h a week (~310 h in total). See §5.1. |
 | D-03 | Incorporate feedback from the 12 Dec analysis review | Share it; update this PRD before 9 Jan. |
 | D-04 | Module 15 vs module 12 overlap | Keep both with the split in §7.15. Merge 15 into 12 if behind. |
-| D-05 | Module tiering (§5.2) | Approve as proposed. |
+| D-05 | Module tiering (§5.2) | ✅ **Approved** as proposed (16 Dec 2026). |
 | D-06 | Tenant isolation mechanism | Shared schema plus `organisation_id` plus Postgres RLS as a second layer. |
 | D-07 | TDS handling | Manual monthly TDS entry; full computation out of scope. |
 | D-08 | Embedding provider | Gemini embeddings, with the model and dimension fixed per index. |
