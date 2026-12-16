@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 2, part 5: demo seed skeleton).
+> **Last updated:** 16 Dec 2026 (Phase 3, part 1: security primitives).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -30,8 +30,8 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | ID | Requirement (short) | Priority | Status | Evidence | Notes |
 |---|---|---|---|---|---|
-| FR-AUTH-01 | Email + password login | MUST | Proposed | — | |
-| FR-AUTH-02 | JWT access token (short-lived, ~15 min) plus a rotating refresh token (~7 days) in an httpOnly, Secure, Sam… | MUST | Proposed | — | |
+| FR-AUTH-01 | Email + password login | MUST | Partial | `backend/tests/unit/test_security.py` | Argon2id hashing and the password policy (minimum 10, maximum 128, common-password list) exist. No login endpoint or users' password storage yet. |
+| FR-AUTH-02 | JWT access token (short-lived, ~15 min) plus a rotating refresh token (~7 days) in an httpOnly, Secure, Sam… | MUST | Partial | `backend/tests/unit/test_security.py` | HS256 access-token issue and verification (claims sub/org/tv/iat/exp/jti; algorithm pinned; `JWT_SECRET` ≥ 32 bytes enforced at start-up) and opaque-token generation with SHA-256 hashing exist. No refresh-token table, rotation, cookie or endpoints yet. |
 | FR-AUTH-03 | Logout revokes the refresh token server-side | MUST | Proposed | — | |
 | FR-AUTH-04 | Invitation flow: a single-use, expiring (72 h) tokenised link sent by email; the user sets a password on fi… | MUST | Proposed | — | |
 | FR-AUTH-05 | Password reset via a single-use, expiring (30 min) link | MUST | Proposed | — | |
