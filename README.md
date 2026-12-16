@@ -4,7 +4,7 @@ An intelligent, multi-tenant Human Resource Management and Workforce Intelligenc
 
 An independent MCA Semester 4 Major Project (Parul University), built as a serious product rather than a CRUD demo.
 
-> **Current state:** design phase. The product, design, architecture, database and API documents are written and approved. **No application code exists yet.** See [`STATUS.md`](STATUS.md) for the honest, per-requirement status.
+> **Current state:** foundation build. The documents are approved and the project skeleton runs (backend, frontend, database, Redis, CI). **No HR features are implemented yet.** See [`STATUS.md`](STATUS.md) for the honest, per-requirement status.
 
 ## Documents
 
@@ -17,6 +17,7 @@ An independent MCA Semester 4 Major Project (Parul University), built as a serio
 | [`API.md`](API.md) | Endpoints, auth, streaming, external APIs, failure handling |
 | [`AGENTS.md`](AGENTS.md) | Rules for coding agents and contributors |
 | [`STATUS.md`](STATUS.md) | Implementation status: implemented / partial / proposed |
+| [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) | Phases and weekly schedule |
 
 ## Planned stack
 
@@ -37,11 +38,82 @@ An independent MCA Semester 4 Major Project (Parul University), built as a serio
 
 ## Getting started
 
-Not available yet. Setup instructions (`make dev`, `make seed`, `make test`) and the environment variable list will be added here in the same pull request that introduces them (see `AGENTS.md` §11.3).
+### Prerequisites
+
+- Docker with Docker Compose v2, and `make`
+- For running checks on the host: Python 3.12 with [uv](https://docs.astral.sh/uv/), Node.js 22 with pnpm 10 (`corepack enable`)
+
+### Run the stack (one command)
+
+```bash
+make dev
+```
+
+On first run this creates `.env` from `.env.example` (local placeholder values only) and starts Postgres 17 + pgvector, Redis, the API (hot reload) and the web dev server.
+
+| URL | What |
+|---|---|
+| http://localhost:5173 | Web app (Vite dev server; proxies `/api` to the API) |
+| http://localhost:8000/api/v1/docs | API documentation (OpenAPI; local and staging only) |
+| http://localhost:8000/api/v1/health/ready | Readiness (database and Redis) |
+
+`make up` starts the same stack in the background and waits until it is healthy; `make down` stops it.
+
+### Commands
+
+| Command | Does |
+|---|---|
+| `make dev` / `make up` / `make down` / `make logs` | Run, start in background, stop, follow logs |
+| `make services` | Start only Postgres and Redis (for running tests on the host) |
+| `make install` | Install backend (uv) and frontend (pnpm) dependencies on the host |
+| `make lint` | Ruff (lint and format check), ESLint, Prettier check |
+| `make format` | Apply Ruff and Prettier formatting |
+| `make type` | mypy `--strict`, vue-tsc |
+| `make test` | pytest (against real Postgres and Redis) and Vitest |
+| `make check` | Everything CI runs: lint, type, test |
+
+### Environment variables
+
+All variables are listed in [`.env.example`](.env.example) (names and local placeholders only; never commit `.env`). The backend refuses to start if a required variable is missing or malformed.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `APP_ENV` | yes | `local`, `test`, `staging`, `production` |
+| `APP_BASE_URL` | yes | Public origin of the web app |
+| `LOG_LEVEL` | no | Default `INFO` |
+| `API_DOCS_ENABLED` | no | Default true except in production |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | yes (Compose) | Local database |
+| `REDIS_PASSWORD` | yes (Compose) | Local Redis password |
+| `DATABASE_URL`, `REDIS_URL` | yes | Backend connections (Compose overrides the host names inside containers) |
+| `DB_POOL_SIZE` | no | Default 10 |
+
+The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variables are public by definition, and CI fails if one looks like a secret.
+
+## Project structure
+
+```
+backend/     FastAPI app: app/core (config, logging, errors, db, redis, health), tests/
+frontend/    Vue 3 + TypeScript + Tailwind: src/{app,api,components,layouts,features,composables,lib,styles}
+infra/       compose/ (base + dev), scripts/
+.github/     CI workflow, pull request template, CODEOWNERS
+```
+
+Modules (`backend/app/modules/*`, `frontend/src/features/*`) are added phase by phase per [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
 ## Contributing
 
 Every change goes through its own branch and pull request using [`.github/pull_request_template.md`](.github/pull_request_template.md). Never commit directly to `main`. See [`AGENTS.md`](AGENTS.md).
+
+### Branch protection for `main` (repository owner, AGENTS AG-04)
+
+In GitHub: **Settings → Branches → Add branch ruleset** (or classic rule) for `main`:
+
+1. **Require a pull request before merging.** Set required approvals to **0**: this is a solo project and GitHub does not let authors approve their own pull requests. Review happens through the PR template checklist.
+2. **Require status checks to pass:** `Backend (ruff, mypy, pytest)`, `Frontend (eslint, prettier, vue-tsc, vitest, build)`, `Repository checks (public env, compose, dependency audit)`. Also enable "Require branches to be up to date before merging".
+3. **Block force pushes** and **restrict deletions**.
+4. Optional: require conversation resolution before merging.
+
+The checks appear in the list only after CI has run once on a pull request.
 
 ## Data and confidentiality
 

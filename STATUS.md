@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (initial version, before any code).
+> **Last updated:** 16 Dec 2026 (Phase 1 foundation: repository scaffold).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -17,7 +17,7 @@
 | Area | State |
 |---|---|
 | Product and design documents | PRD, DESIGN, ARCHITECTURE, DATABASE, API and AGENTS docs merged and approved, except PRD D-03 and D-16 (open) |
-| Application code | **None yet.** No backend, frontend, migrations, CI or deployment exist. |
+| Application code | **Foundation only.** Backend and frontend skeletons, Docker Compose dev stack and CI exist. No HR feature, migration or deployment exists yet. |
 | Functional requirements | 144 listed below: all `Proposed` or `Out of scope` |
 | Tests, evals, measurements | None run yet |
 
@@ -268,9 +268,11 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | Item | Status | Notes |
 |---|---|---|
-| Repository layout (ARCHITECTURE §3) | Proposed | |
-| Docker Compose (dev and prod) | Proposed | |
-| CI (lint, types, tests, isolation, E2E, audits) | Proposed | Branch protection on `main` to be enabled once CI exists (AGENTS AG-04) |
+| Repository layout (ARCHITECTURE §3) | Partial | `backend/`, `frontend/`, `infra/compose`, `infra/scripts`, `.github/` exist. `docs/`, `ml/`, `infra/caddy`, `infra/postgres` and module packages are added by later phases. |
+| Backend foundation (config, logging, errors, DB engine, Redis, health) | Partial | Typed settings, structured logs with request IDs, problem+json errors, `/health/live` and `/health/ready` with tests. Tenant context, auth, permissions, audit, jobs, storage and email are later phases. |
+| Frontend foundation (tokens, routing, shared components) | Partial | DESIGN §2 tokens as Tailwind theme, self-hosted Inter, AppShell, base routes (home, not found), HfButton, HfBadge, PageHeader, formatters, masking, status-tone map, API client. Generated OpenAPI types, TanStack Query, Pinia and Reka UI arrive with the first features. |
+| Docker Compose (dev and prod) | Partial | Dev stack: Postgres 17 + pgvector, Redis, API, web (`make dev`). MinIO, Mailpit, worker and the prod file arrive with the phases that use them. |
+| CI (lint, types, tests, isolation, E2E, audits) | Partial | On every PR: ruff, mypy strict, pytest (real Postgres and Redis), ESLint, Prettier, vue-tsc, Vitest, build, backend image build, public-env check, Compose validation, pip-audit, pnpm audit (high). Isolation suite and E2E are later phases. Branch protection: owner to enable (README). |
 | Database migrations, RLS, roles | Proposed | |
 | Synthetic seed data (3 tenants) | Proposed | |
 | Deployment (VM, Caddy, GHCR) | Proposed | |
@@ -278,7 +280,8 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 ## Known limitations
 
-- No code exists yet; everything above is design only.
+- Only the project foundation exists; every functional requirement above is design only.
+- `pnpm audit` reports 4 moderate-severity advisories in development dependencies (CI fails only on high or critical); to be reviewed when dependencies are next upgraded.
 
 ## Open decisions
 
