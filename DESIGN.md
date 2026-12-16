@@ -1,6 +1,6 @@
 # HRFlow AI — Design System & UX Specification (DESIGN.md)
 
-> **Status:** Draft v0.2. D-D15 (colour corrections) approved on 16 Dec 2026; other decisions in §17 are still open.
+> **Status:** v0.3. All design decisions (D-D1 to D-D15) approved by the owner on 16 Dec 2026 (see §17).
 > **Date:** 16 Dec 2026
 > **Scope:** visual design and UX for the HRFlow AI web app (Vue 3 + TypeScript + Tailwind CSS).
 > **Companion documents:** `PRD.md` is the product source of truth. This document is the design source of truth.
@@ -672,7 +672,7 @@ This pattern is mandatory for every agent-proposed or AI-drafted consequential a
 5. **Disclaimer (always visible, `caption`, `text/secondary`):** "This is an early signal to start a conversation. It does not predict that this person will leave and must not be used for any employment decision." [FIGMA] Plus: "Protected attributes are never used." [FIGMA]
 6. **Model card link:** model version, training data summary, last scored date.
 7. **Actions:** only supportive, non-consequential ones.
-   - "Add private note" [FIGMA] is allowed only if notes are added to the PRD, `[DECISION D-D9]`.
+   - **No "Add private note".** [CHANGED] Notes on risk indicators are not in the PRD (decision D-D9).
    - **[CHANGED]** Remove "Plan stay interview" as a *primary* (teal) button. It frames the score as a call to action. Make it a secondary link to guidance, or drop it.
    - No buttons that trigger HR processes.
 
@@ -1042,24 +1042,26 @@ The Figma file is well aligned with the product's principles: the AI colour rule
 
 ---
 
-## 17. Decisions needing your approval
+## 17. Design decisions
 
-| ID | Decision | Recommendation |
+All decisions below were **approved as recommended** by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
-| D-D1 | Tailwind version | Tailwind v4 (CSS-first theme variables), as the repo is greenfield. |
-| D-D2 | Dark mode in MVP | No. Semantic tokens keep it possible later. |
-| D-D3 | Icon set | Lucide (outline, Vue package, ISC licence). |
-| D-D4 | AI symbol | No sparkle icon. AI is identified by the violet badge and wording. |
-| D-D5 | Headless component library and table logic | Reka UI for primitives; TanStack Table for table logic. |
-| D-D6 | Inline approve in lists | Allowed only for manager leave and timesheet approvals. Never for payroll, agent proposals or recruitment. |
-| D-D7 | Docked Copilot reads current page context? | No, for privacy and simplicity. It answers from documents and tools only. |
-| D-D8 | "Approve all" for agent proposals | Not offered. Each action is decided individually. |
-| D-D9 | Private notes on risk indicators (Figma) | Not in PRD. Drop, or add to the PRD as a deliberate scope change. |
-| D-D10 | Blind review default | On during the Screening stage; identity revealed at Interview or by a logged reveal. |
-| D-D11 | Mobile scope | Employee self-service and manager approvals only. |
-| D-D12 | Pipeline view | Stage tabs plus list (no Kanban) for the Tier 2 ATS. |
-| D-D13 | Agent example in Figma | Redraw as the onboarding workflow (PRD FR-AGT-01). |
-| D-D14 | Fairness report | Evaluation artefact in the project report, not an app screen. |
+| D-D1 | Tailwind version | ✅ Tailwind v4 (CSS-first theme variables), as the repo is greenfield. |
+| D-D2 | Dark mode in MVP | ✅ No. Semantic tokens keep it possible later. |
+| D-D3 | Icon set | ✅ Lucide (outline, Vue package, ISC licence). |
+| D-D4 | AI symbol | ✅ No sparkle icon. AI is identified by the violet badge and wording. |
+| D-D5 | Headless component library and table logic | ✅ Reka UI for primitives; TanStack Table for table logic. |
+| D-D6 | Inline approve in lists | ✅ Allowed only for manager leave and timesheet approvals. Never for payroll, agent proposals or recruitment. |
+| D-D7 | Docked Copilot reads current page context? | ✅ No, for privacy and simplicity. It answers from documents and tools only. |
+| D-D8 | "Approve all" for agent proposals | ✅ Not offered. Each action is decided individually. |
+| D-D9 | Private notes on risk indicators (Figma) | ✅ Dropped: not in the PRD. Remove "Add private note" from the Figma frame. |
+| D-D10 | Blind review default | ✅ On during the Screening stage; identity revealed at Interview or by a logged reveal. |
+| D-D11 | Mobile scope | ✅ Employee self-service and manager approvals only. |
+| D-D12 | Pipeline view | ✅ Stage tabs plus list (no Kanban) for the Tier 2 ATS. |
+| D-D13 | Agent example in Figma | ✅ Redraw as the onboarding workflow (PRD FR-AGT-01). |
+| D-D14 | Fairness report | ✅ Evaluation artefact in the project report, not an app screen. |
 | D-D15 | Corrected colour tokens (§2.1) | ✅ **Approved** (16 Dec 2026). Figma updated by hand; the owner confirmed it in Figma on 16 Dec 2026. Not yet re-checked through the Figma API, which is rate-limited until about 21 Dec 2026. See the note after this table. |
 
 **Figma update for D-D15.** The Figma file has no colour styles or variables. Colours are hard-coded on layers, so these changes were applied by hand:
