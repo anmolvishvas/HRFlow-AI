@@ -1,0 +1,65 @@
+# HRFlow AI developer commands. Run `make help` for the list.
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+COMPOSE := docker compose --env-file .env -f infra/compose/compose.yml -f infra/compose/compose.dev.yml
+BACKEND := cd backend && uv run --env-file ../.env
+FRONTEND := cd frontend && pnpm
+
+.PHONY: help env dev up down logs services install lint format type test check \
+        backend-lint backend-format backend-type backend-test \
+        frontend-lint frontend-format frontend-type frontend-test frontend-build
+
+help: ## Show available commands
+	@grep -E '^[a-zA-Z_-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+env: ## Create .env from .env.example if it does not exist
+	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example (local placeholders).")
+
+dev: env ## Start the full dev stack (Postgres, Redis, API, web) in the foreground
+	$(COMPOSE) up --build
+
+up: env ## Start the full dev stack in the background and wait until healthy
+	$(COMPOSE) up --build --detach --wait
+
+down: ## Stop the dev stack (keeps the database volume)
+	$(COMPOSE) down
+
+logs: ## Follow logs of the dev stack
+	$(COMPOSE) logs --follow
+
+services: env ## Start only Postgres and Redis (for running tests on the host)
+	$(COMPOSE) up --detach --wait postgres redis
+
+install: ## Install backend and frontend dependencies on the host
+	cd backend && uv sync
+	$(FRONTEND) install --frozen-lockfile
+
+lint: backend-lint frontend-lint ## Lint backend and frontend
+format: backend-format frontend-format ## Format backend and frontend
+type: backend-type frontend-type ## Type-check backend and frontend
+test: backend-test frontend-test ## Run all tests (needs `make services`)
+check: lint type test ## Everything CI runs
+
+backend-lint:
+	$(BACKEND) ruff check .
+	$(BACKEND) ruff format --check .
+backend-format:
+	$(BACKEND) ruff format .
+	$(BACKEND) ruff check --fix .
+backend-type:
+	$(BACKEND) mypy app tests
+backend-test:
+	$(BACKEND) pytest
+
+frontend-lint:
+	$(FRONTEND) lint
+	$(FRONTEND) format:check
+frontend-format:
+	$(FRONTEND) format
+frontend-type:
+	$(FRONTEND) type-check
+frontend-test:
+	$(FRONTEND) test
+frontend-build:
+	$(FRONTEND) build

@@ -1,0 +1,100 @@
+# CI skeleton (ARCHITECTURE §16, §17.2). Runs on every pull request and on main.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: hrflow
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: hrflow
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U hrflow -d hrflow"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      APP_ENV: test
+      APP_BASE_URL: http://localhost:5173
+      DATABASE_URL: postgresql+psycopg://hrflow:ci-only-password@localhost:5432/hrflow
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run pytest
+
+  frontend:
+    name: Frontend (eslint, prettier, vue-tsc, vitest, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm type-check
+      - run: pnpm test
+      - run: pnpm build
+
+  checks:
+    name: Repository checks (public env, compose, dependency audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: infra/scripts/check-public-env.sh
+      - name: Build backend dev image
+        run: docker build --target dev -t hrflow-api:ci backend
+      - name: Validate Docker Compose files
+        run: |
+          cp .env.example .env
+          docker compose --env-file .env -f infra/compose/compose.yml -f infra/compose/compose.dev.yml config --quiet
+      - uses: astral-sh/setup-uv@v6
+      - name: Python dependency audit
+        working-directory: backend
+        run: uv export --frozen --format requirements-txt --no-hashes > /tmp/requirements.txt && uvx pip-audit -r /tmp/requirements.txt --strict
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - name: Node dependency audit (high and critical)
+        working-directory: frontend
+        run: pnpm audit --audit-level high

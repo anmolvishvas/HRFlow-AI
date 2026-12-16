@@ -1,0 +1,125 @@
+"""Typed domain errors mapped to RFC 9457 problem+json (ARCHITECTURE §13, API §2.7).
+
+Domain code raises these exceptions; one set of handlers turns them into
+responses. Responses never contain stack traces or internal details.
+"""
+
+from typing import Any
+
+import structlog
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+PROBLEM_BASE = "https://hrflow.app/problems/"
+PROBLEM_MEDIA_TYPE = "application/problem+json"
+
+
+class AppError(Exception):
+    """Base class for errors that map to a problem+json response."""
+
+    status: int = 500
+    type: str = "internal-error"
+    title: str = "Something went wrong"
+
+    def __init__(self, detail: str | None = None) -> None:
+        super().__init__(detail or self.title)
+        self.detail = detail
+
+
+class NotFound(AppError):
+    status, type, title = 404, "not-found", "Not found"
+
+
+class Forbidden(AppError):
+    status, type, title = 403, "forbidden", "Not allowed"
+
+
+class Conflict(AppError):
+    status, type, title = 409, "conflict", "Conflict"
+
+
+class ServiceUnavailable(AppError):
+    status, type, title = 503, "service-unavailable", "Service unavailable"
+
+
+_STATUS_TYPES: dict[int, tuple[str, str]] = {
+    401: ("unauthenticated", "Authentication required"),
+    403: ("forbidden", "Not allowed"),
+    404: ("not-found", "Not found"),
+    405: ("method-not-allowed", "Method not allowed"),
+    409: ("conflict", "Conflict"),
+    413: ("payload-too-large", "Payload too large"),
+    415: ("unsupported-media-type", "Unsupported media type"),
+    429: ("rate-limited", "Too many requests"),
+}
+
+
+def problem(
+    request: Request,
+    *,
+    status: int,
+    type_: str,
+    title: str,
+    detail: str | None = None,
+    errors: list[dict[str, str]] | None = None,
+) -> JSONResponse:
+    body: dict[str, Any] = {
+        "type": PROBLEM_BASE + type_,
+        "title": title,
+        "status": status,
+        "instance": request.url.path,
+        "request_id": getattr(request.state, "request_id", None),
+    }
+    if detail:
+        body["detail"] = detail
+    if errors is not None:
+        body["errors"] = errors
+    return JSONResponse(body, status_code=status, media_type=PROBLEM_MEDIA_TYPE)
+
+
+async def _app_error(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AppError):
+        raise exc
+    return problem(request, status=exc.status, type_=exc.type, title=exc.title, detail=exc.detail)
+
+
+async def _http_error(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, StarletteHTTPException):
+        raise exc
+    type_, title = _STATUS_TYPES.get(exc.status_code, ("internal-error", "Something went wrong"))
+    return problem(request, status=exc.status_code, type_=type_, title=title)
+
+
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, RequestValidationError):
+        raise exc
+    errors = [
+        {
+            "field": ".".join(str(part) for part in err["loc"][1:]) or str(err["loc"][0]),
+            "code": str(err["type"]),
+            "message": str(err["msg"]),
+        }
+        for err in exc.errors()
+    ]
+    return problem(
+        request,
+        status=422,
+        type_="validation-error",
+        title="Validation failed",
+        detail=f"{len(errors)} field(s) are invalid.",
+        errors=errors,
+    )
+
+
+async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
+    structlog.get_logger("errors").exception("unhandled_error", exc_type=type(exc).__name__)
+    return problem(request, status=500, type_="internal-error", title="Something went wrong")
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(Exception, _unhandled_error)
