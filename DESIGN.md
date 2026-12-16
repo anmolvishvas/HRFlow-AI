@@ -1060,9 +1060,9 @@ The Figma file is well aligned with the product's principles: the AI colour rule
 | D-D12 | Pipeline view | Stage tabs plus list (no Kanban) for the Tier 2 ATS. |
 | D-D13 | Agent example in Figma | Redraw as the onboarding workflow (PRD FR-AGT-01). |
 | D-D14 | Fairness report | Evaluation artefact in the project report, not an app screen. |
-| D-D15 | Corrected colour tokens (§2.1) | ✅ **Approved** (16 Dec 2026). The Figma update is done by hand in the Figma app; see the note after this table. |
+| D-D15 | Corrected colour tokens (§2.1) | ✅ **Approved** (16 Dec 2026). Figma updated by hand; the owner confirmed it in Figma on 16 Dec 2026. Not yet re-checked through the Figma API, which is rate-limited until about 21 Dec 2026. See the note after this table. |
 
-**Figma update for D-D15.** The Figma file has no colour styles or variables. Colours are hard-coded on layers, so these changes are applied by hand:
+**Figma update for D-D15.** The Figma file has no colour styles or variables. Colours are hard-coded on layers, so these changes were applied by hand:
 
 1. `#8A919B` → `#646B75` everywhere (127 layers, all text plus one swatch).
 2. `#A86A0D` → `#8A5700` everywhere (83 layers).
