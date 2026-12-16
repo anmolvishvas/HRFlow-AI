@@ -99,10 +99,19 @@ def clean_database(owner_engine: Engine) -> Iterator[None]:
 
 
 @pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
 def settings(database_urls: DatabaseUrls) -> Settings:
     # Reads the other values (REDIS_URL...) from the environment (CI or the local .env).
     return Settings().model_copy(
-        update={"app_env": AppEnv.TEST, "database_url": PostgresDsn(database_urls.app)}
+        update={
+            "app_env": AppEnv.TEST,
+            "database_url": PostgresDsn(database_urls.app),
+            "database_platform_url": PostgresDsn(database_urls.platform),
+        }
     )
 
 
