@@ -22,7 +22,7 @@ An independent MCA Semester 4 Major Project (Parul University), built as a serio
 ## Planned stack
 
 - **Frontend:** Vue 3, TypeScript, Tailwind CSS, Vite
-- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, arq
+- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2, Alembic, SAQ
 - **Data:** PostgreSQL 17 + pgvector, Redis, S3-compatible object storage
 - **AI:** Claude and Gemini behind a provider-agnostic layer, LangGraph (onboarding agent only), scikit-learn / XGBoost
 - **Infrastructure:** Docker Compose, Caddy, GitHub Actions, GHCR

@@ -6,7 +6,7 @@ One short record per approved architecture decision (AGENTS §14). The decision 
 
 | ADR | Decision ID | Title | Status |
 |---|---|---|---|
-| [0001](0001-a-01-job-queue-arq.md) | A-01 | Background jobs with arq behind an enqueue wrapper | Accepted |
+| [0001](0001-a-01-job-queue-arq.md) | A-01 | Background jobs with arq behind an enqueue wrapper | Superseded by 0014 |
 | [0002](0002-a-02-error-tracking-sentry.md) | A-02 | Error tracking with Sentry (optional) | Accepted |
 | [0003](0003-a-03-charts-chartjs.md) | A-03 | Charts with Chart.js via vue-chartjs | Accepted |
 | [0004](0004-a-04-module-boundaries-import-linter.md) | A-04 | Enforce module boundaries with import-linter | Accepted |
@@ -19,6 +19,7 @@ One short record per approved architecture decision (AGENTS §14). The decision 
 | [0011](0011-a-11-citations.md) | A-11 | Provider-neutral citation markers | Accepted |
 | [0012](0012-a-12-db-driver-psycopg3.md) | A-12 | psycopg 3 as the only database driver | Accepted |
 | [0013](0013-a-13-tooling.md) | A-13 | Tooling: uv, ruff, mypy; pnpm, ESLint, vue-tsc | Accepted |
+| [0014](0014-a-01-job-queue-saq.md) | A-01 (amended) | Background jobs with SAQ behind the jobs wrapper | Accepted |
 
 ## Adding an ADR
 

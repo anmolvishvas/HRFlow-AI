@@ -9,6 +9,7 @@ from app.core.permissions import (
     AUTH_INVITE_RESEND,
     AUTH_USER_MANAGE,
     AUTH_USER_READ,
+    JOBS_JOB_READ,
     PERMISSIONS,
     PLATFORM_TENANT_MANAGE,
     ROLE_GRANTS,
@@ -55,25 +56,48 @@ def test_platform_scope_is_super_admin_only() -> None:
     }
 
 
+OWN, ORG = Scope.OWN, Scope.ORG
+
+
 @pytest.mark.parametrize(
     ("role", "allowed"),
     [
         # PRD §14 "Users and role assignment": OA full, HR read, others none.
         # API §5.1: resend invite is OA and HR.
-        (Role.ORG_ADMIN, {AUTH_USER_READ, AUTH_USER_MANAGE, AUTH_INVITE_RESEND}),
-        (Role.HR_MANAGER, {AUTH_USER_READ, AUTH_INVITE_RESEND}),
-        (Role.RECRUITER, set()),
-        (Role.MANAGER, set()),
-        (Role.EMPLOYEE, set()),
-        (Role.SUPER_ADMIN, {PLATFORM_TENANT_MANAGE}),
+        # API §12: job status for the user who enqueued it (own), OA and HR (org).
+        (
+            Role.ORG_ADMIN,
+            {
+                (AUTH_USER_READ, ORG),
+                (AUTH_USER_MANAGE, ORG),
+                (AUTH_INVITE_RESEND, ORG),
+                (JOBS_JOB_READ, ORG),
+                (JOBS_JOB_READ, OWN),
+            },
+        ),
+        (
+            Role.HR_MANAGER,
+            {
+                (AUTH_USER_READ, ORG),
+                (AUTH_INVITE_RESEND, ORG),
+                (JOBS_JOB_READ, ORG),
+                (JOBS_JOB_READ, OWN),
+            },
+        ),
+        (Role.RECRUITER, {(JOBS_JOB_READ, OWN)}),
+        (Role.MANAGER, {(JOBS_JOB_READ, OWN)}),
+        (Role.EMPLOYEE, {(JOBS_JOB_READ, OWN)}),
+        (Role.SUPER_ADMIN, {(PLATFORM_TENANT_MANAGE, Scope.PLATFORM)}),
     ],
 )
-def test_role_matrix(role: Role, allowed: set[Permission]) -> None:
+def test_role_matrix(role: Role, allowed: set[tuple[Permission, Scope]]) -> None:
     for permission in PERMISSIONS.values():
         for scope in permission.scopes:
-            assert has_permission([role], permission, scope) is (permission in allowed), (
+            expected = (permission, scope) in allowed
+            assert has_permission([role], permission, scope) is expected, (
                 role,
                 permission.key,
+                scope,
             )
 
 

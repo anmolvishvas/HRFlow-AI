@@ -16,7 +16,7 @@ help: ## Show available commands
 env: ## Create .env from .env.example if it does not exist
 	@test -f .env || (cp .env.example .env && echo "Created .env from .env.example (local placeholders).")
 
-dev: env ## Start the full dev stack (Postgres, Redis, API, web) in the foreground
+dev: env ## Start the full dev stack (Postgres, Redis, API, worker, web) in the foreground
 	$(COMPOSE) up --build
 
 up: env ## Start the full dev stack in the background and wait until healthy

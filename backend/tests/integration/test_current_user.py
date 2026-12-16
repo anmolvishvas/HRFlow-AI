@@ -235,9 +235,12 @@ def test_state_is_cached_for_at_most_60_seconds(
     assert api.get(PROBE, headers=headers).status_code == 200
 
     key = f"auth:principal:{member.org_id}:{member.user_id}"
-    assert 0 < redis.ttl(key) <= PRINCIPAL_CACHE_TTL_S
+    # redis-py 7 types sync replies as possibly awaitable; isinstance narrows them.
+    ttl = redis.ttl(key)
+    assert isinstance(ttl, int)
+    assert 0 < ttl <= PRINCIPAL_CACHE_TTL_S
     cached = redis.get(key)
-    assert cached is not None
+    assert isinstance(cached, bytes)
     assert b"example.test" not in cached  # IDs, statuses and role names only
 
     # A deactivation is seen once the cached entry ends (here: removed early).

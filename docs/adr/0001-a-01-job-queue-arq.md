@@ -1,7 +1,7 @@
 # ADR 0001: Background jobs with arq behind an enqueue wrapper
 
 - **Decision ID:** A-01
-- **Status:** Accepted, 16 Dec 2026
+- **Status:** Superseded by [0014](0014-a-01-job-queue-saq.md)
 - **Source:** ARCHITECTURE.md §2.1, §10.9 and §20
 
 ## Context

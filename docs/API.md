@@ -53,8 +53,8 @@
 |---|---|---|
 | Browser (Vue SPA) → API | HTTPS REST/JSON under `/api/v1`, SSE for streams | Same origin behind Caddy. No CORS in staging or production. |
 | API → PostgreSQL | SQL (psycopg 3), app role, RLS | Tenant context set per transaction (DATABASE §8.2) |
-| API → Redis | Redis protocol | Rate limits, lockout, permission cache, job queue (arq), circuit-breaker state. **IDs and counters only.** |
-| API → Worker | Redis queue (arq) | Job payloads hold IDs only (ARCHITECTURE §10.9) |
+| API → Redis | Redis protocol | Rate limits, lockout, permission cache, job queue (SAQ, A-01), circuit-breaker state. **IDs and counters only.** |
+| API → Worker | Redis queue (SAQ) | Job payloads hold IDs only (ARCHITECTURE §10.9) |
 | API / Worker → Object storage | S3 API | Private bucket; the browser downloads through signed URLs |
 | API / Worker → Claude | HTTPS, official `anthropic` SDK | §9.2 |
 | API / Worker → Gemini | HTTPS, official `google-genai` SDK | Generation and embeddings (§9.3) |
@@ -870,7 +870,7 @@ There are no endpoints that edit or delete audit entries (FR-AUD-03).
 | `POST /notifications/{id}/read` · `POST /notifications/read-all` | Mark read | Any (O) | |
 | `GET /dashboard` | Role-based home widgets in one call: employee (balances, today, tasks, pending), manager (team today, approvals, team on leave), HR/OA (headcount, joiners and exits, attrition rate, leave utilisation, payroll cost trend, open positions) | Any (shaped by role) | FR-ANL-01. Deterministic SQL. Cached 60 s per user. |
 | `GET /analytics/{report}` | `report` ∈ `headcount`, `leave-utilisation`, `payroll-cost`, `recruitment-funnel`, `attendance`; filters `from`, `to`, `department_id` | OA, HR (org), MG (T), RC (recruitment only) | Whitelisted reports only |
-| `GET /jobs/{id}` | Background job status | The user who enqueued it, OA, HR | §2.5 |
+| `GET /jobs/{id}` | Background job status | The user who enqueued it, OA, HR | §2.5. Permission `jobs.job.read`: `own` for every tenant role, `org` for OA and HR. Another user's job without `org` scope returns 404, like another organisation's. |
 | `GET /files/{id}/download` | 302 to a signed URL for files without a domain endpoint (course material, logo) | Readers of the owning resource | |
 | `GET /platform/tenants` · `POST` · `PATCH /platform/tenants/{id}` | Create a tenant (with the first Org Admin invite), suspend, reactivate | SA | FR-ADM-02. No access to tenant employee data. |
 | `GET /platform/ai-usage` | Aggregate usage per tenant (tokens, cost, calls) | SA | FR-LLM-09 |
@@ -908,4 +908,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |
 | API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. Approved by the owner on 16 Dec 2026. |
 | API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. Approved by the owner on 16 Dec 2026. |
-| API-10 | Login response body and login-failure auditing (§5.1, §11.3) | Login and refresh return `{access_token, token_type: "bearer", expires_in}`. Login failures are audited for existing tenant users; failures for unknown emails are logged without the email. **Pending the owner's approval.** |
+| API-10 | Login response body and login-failure auditing (§5.1, §11.3) | Login and refresh return `{access_token, token_type: "bearer", expires_in}`. Login failures are audited for existing tenant users; failures for unknown emails are logged without the email. Approved by the owner on 16 Dec 2026. |
