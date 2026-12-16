@@ -208,6 +208,10 @@ Cursor pagination is not used. Offset matches DESIGN tables ("Showing 1–25 of 
 
 `<module>.<resource>.<action>` with an allowed scope set, for example `leave.request.approve: {team, org}`. The role → permission mapping is the PRD §14 matrix, held in a code registry. The tables below show the **effective roles** for readability.
 
+- **Route declarations** `[API-08]`: every route declares its access as one registered permission, `authenticated` (any signed-in user; the service checks the rest) or `public`. The declaration appears in OpenAPI as `x-permission`. A test reads the OpenAPI document and fails if a route has no declaration, names an unknown permission, is `public` but authenticates, or is not `public` but does not.
+- **Scope coverage** `[API-08]`: a grant at `org` scope also allows `team` and `own` actions. A grant at `team` does not include `own`, so a manager's own records need an explicit `own` grant. `platform` covers only `platform`.
+- **Super Admin** is not stored as a role. It is derived from `users.is_platform_admin` and holds only `platform` permissions.
+
 ---
 
 ## 4. Endpoint catalogue conventions
@@ -898,3 +902,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-05 | Rate-limit values (§8) | Approve as starting values; tune from logs after the 30 Jan review |
 | API-06 | No webhooks in the MVP | Confirm (no integration in scope) |
 | API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |
+| API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. **Pending the owner's approval.** |
