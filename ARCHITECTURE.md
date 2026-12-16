@@ -217,7 +217,7 @@ HRFlow-AI/
 │       ├── composables/          # usePermission, useStream (SSE), useJobStatus …
 │       ├── lib/                  # formatters (money, date, masking), status-tone map
 │       └── styles/               # Tailwind theme tokens
-│   └── e2e/ (Playwright)         # unit specs colocated as src/**/*.spec.ts [SF-07, awaiting approval]
+│   └── e2e/ (Playwright)         # unit specs colocated as src/**/*.spec.ts [SF-07]
 └── ml/                           # OFFLINE training only — not deployed
     ├── pyproject.toml            # separate deps (pandas, notebooks)
     ├── data/                     # synthetic dataset generator (no real data)

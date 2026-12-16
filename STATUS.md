@@ -287,4 +287,3 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
-- IMPLEMENTATION_PLAN **SF-07**: location of frontend unit tests.
