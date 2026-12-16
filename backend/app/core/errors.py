@@ -28,6 +28,12 @@ class AppError(Exception):
         self.detail = detail
 
 
+class Unauthenticated(AppError):
+    """Missing, expired, invalid or revoked credentials. Never says which (API §2.7)."""
+
+    status, type, title = 401, "unauthenticated", "Authentication required"
+
+
 class NotFound(AppError):
     status, type, title = 404, "not-found", "Not found"
 
