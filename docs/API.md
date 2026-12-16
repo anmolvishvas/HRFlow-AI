@@ -10,7 +10,7 @@
 
 ### 0.1 Labels
 
-- **Status.** No backend code exists yet. **Every endpoint is `Proposed`.** Mark an endpoint `Implemented` only when its route, permission check, tests (including cross-tenant tests) and OpenAPI entry exist. Use `Partial` when some of these are missing.
+- **Status.** Endpoints are `Proposed` until built; `STATUS.md` records which are `Partial` or `Implemented`. Mark an endpoint `Implemented` only when its route, permission check, tests (including cross-tenant tests) and OpenAPI entry exist. Use `Partial` when some of these are missing.
 - **Priority.**
   - `[MVP]` = built for submission (the default; untagged endpoints are MVP).
   - `[SHOULD]` = built if time allows (matches PRD SHOULD items).
@@ -226,9 +226,9 @@ Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / 
 
 | Method + path | Purpose | Roles | Notes |
 |---|---|---|---|
-| `POST /auth/login` | Email + password → access token; sets the refresh cookie | Public | FR-AUTH-01. Lockout after 5 failures for one email in 15 min, plus a per-IP request limit (FR-AUTH-08, §8). The same generic error for unknown email or wrong password. |
-| `POST /auth/refresh` | Rotate the refresh cookie → new access token | Cookie | Requires `X-Requested-With`; checks `Origin` |
-| `POST /auth/logout` | Revoke the refresh token family and clear the cookie | Cookie | |
+| `POST /auth/login` | Email + password → `{access_token, token_type: "bearer", expires_in}` `[API-10]`; sets the refresh cookie | Public | FR-AUTH-01. Lockout after 5 failures for one email in 15 min, plus a per-IP request limit (FR-AUTH-08, §8). The same generic error for unknown email or wrong password. |
+| `POST /auth/refresh` | Rotate the refresh cookie → new access token (same body as login) | Cookie | Requires `X-Requested-With`; checks `Origin` (403 otherwise) |
+| `POST /auth/logout` | Revoke the refresh token family and clear the cookie | Cookie | 204, also when there is no valid session. Same CSRF checks as refresh. |
 | `GET /auth/invites/{token}` | Validate an invite token → `{email, organisation_name}` | Public | The token is hashed and compared; 404 if invalid or expired |
 | `POST /auth/invites/accept` | Set a password from an invite and activate the user | Public | FR-AUTH-04. Password policy is validated server-side. |
 | `POST /auth/password/forgot` | Send a reset email | Public | **Always 202**, whether or not the email exists (no account enumeration) |
@@ -763,7 +763,7 @@ Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public).
 
 These are written in the same transaction as the action: `actor`, `source`, `action`, `entity`, `outcome`, and `changes` with sensitive values marked "changed".
 
-- **Auth and users:** login failures and lockouts; role changes; deactivation and reactivation.
+- **Auth and users:** login successes, failures and lockouts; refresh-token reuse; logout; role changes; deactivation and reactivation. A failure for an email with no account (or a Super Admin) has no organisation to audit under, so it is logged without the email instead `[API-10]`.
 - **Employees:** employee create, status change and exit; any `reveal`; sensitive field updates; change-request decisions.
 - **Pay and leave:** salary assignment create and reveal; statutory rule changes; payroll approve, lock, publish and register export; leave adjustments.
 - **Recruitment:** application stage changes; score overrides.
@@ -906,5 +906,6 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-05 | Rate-limit values (§8) | Approve as starting values; tune from logs after the 30 Jan review |
 | API-06 | No webhooks in the MVP | Confirm (no integration in scope) |
 | API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |
-| API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. **Pending the owner's approval.** |
-| API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. **Pending the owner's approval.** |
+| API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. Approved by the owner on 16 Dec 2026. |
+| API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. Approved by the owner on 16 Dec 2026. |
+| API-10 | Login response body and login-failure auditing (§5.1, §11.3) | Login and refresh return `{access_token, token_type: "bearer", expires_in}`. Login failures are audited for existing tenant users; failures for unknown emails are logged without the email. **Pending the owner's approval.** |
