@@ -49,12 +49,15 @@ AUTH_FUNCTIONS: frozenset[str] = frozenset(
 )
 # DB-11: the worker's sweep lists stranded queued jobs across organisations.
 JOB_FUNCTIONS: frozenset[str] = frozenset({"jobs_stale_queued"})
-DEFINER_FUNCTIONS: frozenset[str] = AUTH_FUNCTIONS | JOB_FUNCTIONS
+# DB-13: the email sender lists due outbox rows across organisations.
+EMAIL_FUNCTIONS: frozenset[str] = frozenset({"email_due_outbox"})
+DEFINER_FUNCTIONS: frozenset[str] = AUTH_FUNCTIONS | JOB_FUNCTIONS | EMAIL_FUNCTIONS
 
 # Owner-only policies the definer functions rely on: name -> (tables, command).
 OWNER_POLICIES: dict[str, tuple[frozenset[str], str]] = {
     "auth_definer": (frozenset({"users", "refresh_tokens", "user_tokens"}), "ALL"),
     "jobs_definer": (frozenset({"background_jobs"}), "SELECT"),
+    "email_definer": (frozenset({"email_outbox"}), "SELECT"),
 }
 
 # Tables deliberately without RLS (DATABASE §8.3), each with its reason.

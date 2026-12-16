@@ -10,12 +10,16 @@ REQUIRED = {
     "DATABASE_PLATFORM_URL": "postgresql+psycopg://platform:pass@localhost:5432/db",
     "REDIS_URL": "redis://localhost:6379/0",
     "JWT_SECRET": "unit-test-secret-that-is-at-least-32-bytes",
+    "SMTP_HOST": "localhost",
+    "SMTP_PORT": "1025",
+    "EMAIL_FROM": "HRFlow AI <no-reply@example.test>",
 }
 
 
 @pytest.fixture
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    for name in [*REQUIRED, "API_DOCS_ENABLED", "LOG_LEVEL"]:
+    optional = ["API_DOCS_ENABLED", "LOG_LEVEL", "SMTP_SECURITY", "SMTP_USERNAME", "SMTP_PASSWORD"]
+    for name in [*REQUIRED, *optional]:
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -65,3 +69,31 @@ def test_jwt_secret_is_hidden_from_repr(clean_env: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=None)
     assert REQUIRED["JWT_SECRET"] not in repr(settings)
     assert settings.access_token_ttl.total_seconds() == 15 * 60
+
+
+@pytest.mark.parametrize(
+    ("env", "allowed"),
+    [("local", True), ("test", True), ("staging", False), ("production", False)],
+)
+def test_plain_smtp_only_in_local_and_test(
+    clean_env: pytest.MonkeyPatch, env: str, allowed: bool
+) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    clean_env.setenv("APP_ENV", env)
+    clean_env.setenv("SMTP_SECURITY", "none")
+    if allowed:
+        assert Settings(_env_file=None).smtp_security.value == "none"
+    else:
+        with pytest.raises(ValidationError, match="SMTP_SECURITY=none"):
+            Settings(_env_file=None)
+
+
+def test_smtp_defaults_to_starttls_and_hides_its_password(clean_env: pytest.MonkeyPatch) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    clean_env.setenv("APP_ENV", "production")
+    clean_env.setenv("SMTP_PASSWORD", "unit-test-smtp-password")
+    settings = Settings(_env_file=None)
+    assert settings.smtp_security.value == "starttls"
+    assert "unit-test-smtp-password" not in repr(settings)

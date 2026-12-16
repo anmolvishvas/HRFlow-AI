@@ -17,7 +17,7 @@ import structlog
 from saq.job import CronJob
 from saq.types import Context, SettingsDict
 
-from app.core import jobs
+from app.core import email, jobs
 from app.core.config import Settings, get_settings
 from app.core.db import Database, create_database
 from app.core.jobs import ClaimedJob, JobFailed
@@ -103,6 +103,9 @@ def build_settings(settings: Settings, handlers: Mapping[str, JobHandler]) -> Se
                 last_attempt=not job.retryable,
             )
 
+    async def send_email_outbox(ctx: Context) -> None:
+        await email.send_due(deps.db, deps.settings)
+
     async def sweep(ctx: Context) -> None:
         await jobs.redispatch_stale(deps.db, ctx["worker"].queue)
 
@@ -111,8 +114,11 @@ def build_settings(settings: Settings, handlers: Mapping[str, JobHandler]) -> Se
 
     return {
         "queue": jobs.create_queue(settings),
-        "functions": [(jobs.RUN_JOB, run)],
-        "cron_jobs": [CronJob(sweep, cron=jobs.SWEEP_CRON)],
+        "functions": [(jobs.RUN_JOB, run), (email.SENDER_JOB, send_email_outbox)],
+        "cron_jobs": [
+            CronJob(sweep, cron=jobs.SWEEP_CRON),
+            CronJob(send_email_outbox, cron=email.SENDER_CRON),
+        ],
         "shutdown": shutdown,
         "dequeue_timeout": jobs.DEQUEUE_WAIT_S,
     }
