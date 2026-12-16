@@ -1,6 +1,6 @@
 # HRFlow AI — Database Design (DATABASE.md)
 
-> **Status:** Draft v0.1. Awaiting owner approval (see §15).
+> **Status:** v0.2. All decisions in §15 (DB-01 to DB-07) approved as recommended (16 Dec 2026).
 > **Date:** 16 Dec 2026
 > **Sources of truth:** `PRD.md` (scope, roles, data classes) and `ARCHITECTURE.md` (stack, tenancy, AI pipeline). This document is the **data model, the data dictionary and the source for the academic ER diagrams**.
 
@@ -12,7 +12,7 @@
 
 - **Implementation status.** No schema or migrations exist yet. **Every table is `Proposed`.** Mark a table `Implemented` only when its Alembic migration, RLS policy and isolation tests exist.
 - `[MVP]` = required for submission. `[FUTURE]` = documented only, not to be built.
-- `[DECISION DB-xx]` = needs owner approval (§15). `[ASSUMPTION]` = not yet confirmed.
+- `[DB-xx]` = refers to an approved decision in §15. `[ASSUMPTION]` = not yet confirmed.
 - **Data class** of each column (PRD §15.1):
   - **R** = Restricted, encrypted at application level;
   - **C** = Confidential;
@@ -414,7 +414,7 @@ erDiagram
 | Column | Type | Null | Constraints / notes | Class |
 |---|---|---|---|---|
 | [T] | | | `organisation_id` is **nullable** here; it is NULL only for Super Admins. `CHECK ((organisation_id IS NULL) = is_platform_admin)` | |
-| email | citext | N | **UNIQUE globally** `[DECISION DB-01]` | P |
+| email | citext | N | **UNIQUE globally** `[DB-01]` | P |
 | password_hash | text | Y | Argon2id encoded string; NULL until the invite is accepted | C |
 | status | text | N | `invited`, `active`, `deactivated` | |
 | is_platform_admin | boolean | N | default false | |
@@ -783,7 +783,7 @@ These are seeded per organisation at creation (§11.2), so each tenant can confi
 | salary_assignment_id | uuid | N | → employee_salary_assignments (the input used) | |
 | attendance_summary_id | uuid | N | → attendance_month_summaries (the input used) | |
 | payable_days, lop_days | numeric(5,1) | N | Copied from the locked summary for the payslip | C |
-| gross_pay, total_deductions, net_pay, employer_contributions | numeric(14,2) | N | net = gross − deductions (CHECK) | **C** `[DECISION DB-02]` |
+| gross_pay, total_deductions, net_pay, employer_contributions | numeric(14,2) | N | net = gross − deductions (CHECK) | **C** `[DB-02]` |
 | exceptions | text[] | N | Codes: `negative_net`, `missing_bank`, `zero_attendance`, `missing_structure` | |
 | payslip_file_id | uuid | Y | → files; generated when the run is locked | C |
 | published_at | timestamptz | Y | Employees can see the result only when this is set | |
@@ -1466,7 +1466,7 @@ Permissions are enforced in services (ARCHITECTURE §7.2). For a few tables whos
 | `notifications` | `user_id = app_current_user()` |
 | `refresh_tokens`, `user_tokens` | No direct app access: these are reached only through the security-definer functions below (§8.5) |
 
-Role-based rules (team scope, HR-only fields) are **not** expressed in RLS. That would duplicate the permission registry and make SQL hard to test. They stay in services, verified by the permission tests (ARCHITECTURE §16). `[DECISION DB-03]`
+Role-based rules (team scope, HR-only fields) are **not** expressed in RLS. That would duplicate the permission registry and make SQL hard to test. They stay in services, verified by the permission tests (ARCHITECTURE §16). `[DB-03]`
 
 ### 8.5 Security-definer functions (pre-tenant lookups)
 
@@ -1501,7 +1501,7 @@ Login and token refresh happen **before** a tenant context exists, but RLS would
 ### 9.3 Salary data
 
 - **Inputs** (`employee_salary_assignments.annual_ctc_enc`) are **encrypted**. They are decrypted only by the payroll engine loader and the HR salary screen.
-- **Outputs** (`payroll_results`, `payroll_result_lines`, run totals) are **Confidential plaintext** `[DECISION DB-02]`:
+- **Outputs** (`payroll_results`, `payroll_result_lines`, run totals) are **Confidential plaintext** `[DB-02]`:
   - Payroll registers, payslips, cost-trend analytics and the exceptions report need arithmetic and aggregation. Encrypting every amount would block SQL aggregation and push all reporting into application code.
   - Protection comes from RLS, HR-only service permissions, employee-own scoping, and encrypted backups.
   - Results are immutable once locked.
@@ -1568,7 +1568,7 @@ These defaults are configurable in `organisation_settings.retention_days`. They 
 | Automation daily evaluation | `employees(organisation_id, probation_end_date) WHERE status = 'active'`; `employee_documents(organisation_id, expires_on) WHERE expires_on IS NOT NULL` |
 | Job status polling | `background_jobs(id)` (PK) |
 
-**Vector search note.** With RLS and the audience join applied after the approximate search, HNSW could return fewer than k candidates. pgvector ≥ 0.8 iterative scans fix this. At MVP scale (≤ 50k chunks), an **exact** scan restricted by organisation is also fast enough, so it is an acceptable fallback if the RAG evaluation shows poor recall. Measure it; don't assume. `[DECISION DB-04]`
+**Vector search note.** With RLS and the audience join applied after the approximate search, HNSW could return fewer than k candidates. pgvector ≥ 0.8 iterative scans fix this. At MVP scale (≤ 50k chunks), an **exact** scan restricted by organisation is also fast enough, so it is an acceptable fallback if the RAG evaluation shows poor recall. Measure it; don't assume. `[DB-04]`
 
 ---
 
@@ -1652,9 +1652,11 @@ These defaults are configurable in `organisation_settings.retention_days`. They 
 
 ---
 
-## 15. Decisions needing your approval
+## 15. Decisions
 
-| ID | Decision | Recommendation |
+All approved as recommended by the owner on 16 Dec 2026.
+
+| ID | Decision | Approved choice |
 |---|---|---|
 | DB-01 | Email uniqueness | **Globally unique** user email. Login needs no organisation selector. Fits "one user, one organisation" (PRD §4). |
 | DB-02 | Payroll output encryption | Encrypt **inputs** (CTC). Keep **calculated results** as Confidential plaintext under RLS and permissions, so registers, payslips and cost analytics work in SQL. |
