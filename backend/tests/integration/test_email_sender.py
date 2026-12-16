@@ -3,6 +3,7 @@
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
+from email.utils import parseaddr
 
 import httpx
 import pytest
@@ -113,14 +114,15 @@ async def test_a_due_email_is_sent_once_with_a_stable_message_id(
     assert await email.send_due(database, settings, RENDERERS) == 1
     assert await email.send_due(database, settings, RENDERERS) == 0
 
+    sender_name, sender_address = parseaddr(settings.email_from)
     [message] = await mailbox(to_email)
     assert message["Subject"] == "Welcome to HRFlow"
-    assert message["MessageID"] == f"{outbox_id}@hrflow.local"
+    assert message["MessageID"] == f"{outbox_id}@{sender_address.rpartition('@')[2]}"
     detail = await message_detail(message["ID"])
     body = detail["Text"]
     assert isinstance(body, str)
     assert body.strip() == "Hello Asha."
-    assert detail["From"] == {"Name": "HRFlow AI", "Address": "no-reply@hrflow.local"}
+    assert detail["From"] == {"Name": sender_name, "Address": sender_address}
     stored = row(app_engine, org_id, outbox_id)
     assert (stored["status"], stored["attempts"], stored["last_error"]) == ("sent", 1, None)
     assert stored["sent_at"] is not None
