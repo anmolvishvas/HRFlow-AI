@@ -96,6 +96,7 @@ backend/     FastAPI app: app/core (config, logging, errors, db, redis, health),
 frontend/    Vue 3 + TypeScript + Tailwind: src/{app,api,components,layouts,features,composables,lib,styles}
 infra/       compose/ (base + dev), scripts/
 .github/     CI workflow, pull request template, CODEOWNERS
+docs/        adr/ (decision records), api/, evals/, model-cards/
 ```
 
 Modules (`backend/app/modules/*`, `frontend/src/features/*`) are added phase by phase per [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).

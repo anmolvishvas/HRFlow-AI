@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 1 foundation: repository scaffold).
+> **Last updated:** 16 Dec 2026 (project structure: docs folder, ADRs, scaffold decisions).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -268,7 +268,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | Item | Status | Notes |
 |---|---|---|
-| Repository layout (ARCHITECTURE §3) | Partial | `backend/`, `frontend/`, `infra/compose`, `infra/scripts`, `.github/` exist. `docs/`, `ml/`, `infra/caddy`, `infra/postgres` and module packages are added by later phases. |
+| Repository layout (ARCHITECTURE §3) | Partial | `backend/`, `frontend/`, `infra/compose`, `infra/scripts`, `.github/` and `docs/` (adr, api, evals, model-cards) exist; ADRs A-01 to A-13 recorded. `ml/`, `infra/caddy`, `infra/postgres`, `backend/migrations` and module packages are added by the phases that use them. |
 | Backend foundation (config, logging, errors, DB engine, Redis, health) | Partial | Typed settings, structured logs with request IDs, problem+json errors, `/health/live` and `/health/ready` with tests. Tenant context, auth, permissions, audit, jobs, storage and email are later phases. |
 | Frontend foundation (tokens, routing, shared components) | Partial | DESIGN §2 tokens as Tailwind theme, self-hosted Inter, AppShell, base routes (home, not found), HfButton, HfBadge, PageHeader, formatters, masking, status-tone map, API client. Generated OpenAPI types, TanStack Query, Pinia and Reka UI arrive with the first features. |
 | Docker Compose (dev and prod) | Partial | Dev stack: Postgres 17 + pgvector, Redis, API, web (`make dev`). MinIO, Mailpit, worker and the prod file arrive with the phases that use them. |
@@ -287,3 +287,4 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
+- IMPLEMENTATION_PLAN **SF-07**: location of frontend unit tests.
