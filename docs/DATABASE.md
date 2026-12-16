@@ -1376,8 +1376,8 @@ The CHECK constraints make it **structurally impossible** to record an execution
 | job_type | text | N | e.g. `ingest_document`, `parse_resume`, `run_payroll` |
 | idempotency_key | text | N | UNIQUE |
 | subject_type, subject_id | text / uuid | Y | |
-| status | text | N | `queued`, `running`, `succeeded`, `failed` |
-| attempts | smallint | N | |
+| status | text | N | `queued`, `running`, `succeeded`, `failed`; default `queued` |
+| attempts | smallint | N | default 0, ≥ 0 |
 | result | jsonb | Y | References only, no personal data |
 | error | text | Y | Summary only |
 | enqueued_by | uuid | Y | → users |

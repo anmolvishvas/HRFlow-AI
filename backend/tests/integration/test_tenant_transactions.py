@@ -1,36 +1,18 @@
 """Tenant-context transactions (ARCHITECTURE §6.2, DATABASE §8.2)."""
 
 import uuid
-from collections.abc import AsyncIterator
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.db import Database, PlatformDatabase
 from app.core.tenancy import TenantContext
-from tests.conftest import DatabaseUrls
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("migrated_database", "clean_database")]
 
 
 class _Boom(Exception):
     pass
-
-
-@pytest.fixture
-async def database(database_urls: DatabaseUrls) -> AsyncIterator[Database]:
-    # One pooled connection, so consecutive transactions reuse the same session.
-    db = Database(create_async_engine(database_urls.app, pool_size=1, max_overflow=0))
-    yield db
-    await db.dispose()
-
-
-@pytest.fixture
-async def platform_db(database_urls: DatabaseUrls) -> AsyncIterator[PlatformDatabase]:
-    db = PlatformDatabase(create_async_engine(database_urls.platform))
-    yield db
-    await db.dispose()
 
 
 async def _create_organisation(platform_db: PlatformDatabase, slug: str) -> uuid.UUID:
