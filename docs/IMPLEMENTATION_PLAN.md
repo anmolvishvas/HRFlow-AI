@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Plan (IMPLEMENTATION_PLAN.md)
 
-> **Status:** v0.3, 16 Dec 2026. All decisions in §6 (PL-01 to PL-05, SF-01 to SF-07) approved as recommended.
+> **Status:** v0.3, 16 Dec 2026. All decisions in §6 (PL-01 to PL-05, SF-01 to SF-08) approved by the owner.
 > **Sources of truth:**
 > - `PRD.md`: tiers §5, the 30 Jan definition §5.3, cut order §5.4, journeys §6, delivery plan §20.
 > - `ARCHITECTURE.md`: structure §3–§4, AI §10, testing §16, deployment §17, checklist §18.
@@ -611,7 +611,7 @@ All approved as recommended by the owner on 16 Dec 2026.
 
 ### 6.1 Scaffold decisions (Phase 1)
 
-Taken while building the scaffold (PR #17). All approved as recommended by the owner on 16 Dec 2026.
+Taken while building the scaffold (PR #17) and its follow-ups. SF-01 to SF-07 approved as recommended; SF-08 requested by the owner. All on 16 Dec 2026.
 
 | ID | Decision | Approved choice |
 |---|---|---|
@@ -622,3 +622,4 @@ Taken while building the scaffold (PR #17). All approved as recommended by the o
 | SF-05 | Frontend dependencies and files not used yet | Pinia, TanStack Query, Reka UI and Lucide are added with their first use (Phase 3 shell). No frontend Dockerfile until the Phase 5 deployment. No `ALLOWED_ORIGINS` while the Vite dev proxy and the production reverse proxy serve one origin. |
 | SF-06 | Branch protection on `main` (completes AG-04) | Ruleset: pull request required with 0 approvals (GitHub does not allow self-approval), the three CI jobs required and up to date, force pushes and deletion blocked. Set by the owner; steps in README. |
 | SF-07 | Location of frontend unit tests | Colocated `src/**/*.spec.ts` next to the code they test, with Playwright journeys in `frontend/e2e/` (replaces the separate `frontend/tests/` in ARCHITECTURE §3). |
+| SF-08 | Location of the project documents | Requested by the owner: PRD, DESIGN, ARCHITECTURE, DATABASE, API, IMPLEMENTATION_PLAN and STATUS live in `docs/`. `README.md` and `AGENTS.md` stay at the root, where GitHub and coding agents look for them. |

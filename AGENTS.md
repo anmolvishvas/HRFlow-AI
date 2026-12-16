@@ -1,12 +1,14 @@
 # AGENTS.md — Rules for coding agents working on HRFlow AI
 
 > **Status:** v0.2 (16 Dec 2026). All decisions in §17 (AG-01 to AG-04) approved as recommended. Applies to every AI coding agent and every human contributor.
-> **Sources of truth, in this order:**
+> **Sources of truth, in this order** (all in `docs/`):
 > 1. `PRD.md` — what to build.
 > 2. `ARCHITECTURE.md` — how it is structured.
 > 3. `DATABASE.md` — data model, RLS, retention.
 > 4. `API.md` — endpoints and integrations.
 > 5. `DESIGN.md` — UI.
+>
+> `IMPLEMENTATION_PLAN.md` and `STATUS.md` are also in `docs/`. This file and `README.md` stay at the repository root.
 >
 > When code and these documents disagree, **stop and report it**. Do not silently follow either one. Changing a source-of-truth document is a decision for the owner (see §13).
 
@@ -56,7 +58,7 @@ backend/tests/               unit/ · integration/ · isolation/ · fixtures/
 frontend/src/                app/ · api/ · components/ui/ · components/patterns/ · layouts/ · features/<module>/ · composables/ · lib/ · styles/
 ml/                          offline training only (not deployed)
 infra/                       compose, caddy, postgres init, scripts
-docs/                        adr/ · api/ · evals/ · model-cards/
+docs/                        source-of-truth documents, STATUS, plan · adr/ · api/ · evals/ · model-cards/
 ```
 
 ### 2.1 Backend layering (ARCHITECTURE §4)
