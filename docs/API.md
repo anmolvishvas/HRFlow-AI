@@ -226,7 +226,7 @@ Each module table lists: **Method + path · Purpose · Roles (scope) · Notes / 
 
 | Method + path | Purpose | Roles | Notes |
 |---|---|---|---|
-| `POST /auth/login` | Email + password → access token; sets the refresh cookie | Public | FR-AUTH-01. Lockout after 5 failures in 15 min, per email and per IP (FR-AUTH-08). The same generic error for unknown email or wrong password. |
+| `POST /auth/login` | Email + password → access token; sets the refresh cookie | Public | FR-AUTH-01. Lockout after 5 failures for one email in 15 min, plus a per-IP request limit (FR-AUTH-08, §8). The same generic error for unknown email or wrong password. |
 | `POST /auth/refresh` | Rotate the refresh cookie → new access token | Cookie | Requires `X-Requested-With`; checks `Origin` |
 | `POST /auth/logout` | Revoke the refresh token family and clear the cookie | Cookie | |
 | `GET /auth/invites/{token}` | Validate an invite token → `{email, organisation_name}` | Public | The token is hashed and compared; 404 if invalid or expired |
@@ -620,6 +620,10 @@ Decisions use each item's own command endpoint. The inbox is read-only (from the
 
 Limits are fixed windows in Redis, keyed by user (authenticated) or IP (public). Exceeding a limit returns `429` + `Retry-After`. The values are `[ASSUMPTION]` starting points, held in code configuration.
 
+- Emails and IP addresses are hashed before they become Redis keys.
+- Per-user limits run once the token's signature has been verified, because the user ID comes from the token.
+- The login lockout counts failures for an email whether or not an account exists, so it reveals nothing about which emails are registered. A locked email gets `429` + `Retry-After` even with the right password.
+
 | Scope | Limit |
 |---|---|
 | `POST /auth/login` | 5 failures per email in 15 min → 15-minute lockout. 20 requests per IP per minute. |
@@ -903,3 +907,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | API-06 | No webhooks in the MVP | Confirm (no integration in scope) |
 | API-07 | Email provider | Any SMTP relay, chosen at deployment (Mailpit locally); no provider-specific API |
 | API-08 | Route access declarations and scope coverage (§3.3) | `x-permission` declaration on every route (permission, `authenticated` or `public`), checked from OpenAPI; `org` covers `team` and `own`, `team` does not cover `own`. **Pending the owner's approval.** |
+| API-09 | Login lockout wording (§5.1, §8) | §5.1 said "per email and per IP"; §8 is the detailed rule: 5 failures per email in 15 min lock that email for 15 min, and the IP is limited to 20 login requests a minute. §5.1 now matches §8. **Pending the owner's approval.** |

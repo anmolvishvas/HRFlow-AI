@@ -1,9 +1,10 @@
 """The signed-in caller (ARCHITECTURE §7.2; API §3.2 steps 2, 3 and 5).
 
-`current_user` verifies the bearer token, then loads the user's status, token
-version and roles, and the organisation's status. These come from a Redis cache
-(60 s) when present, otherwise from the database, so a deactivation or role
-change takes effect within 60 s (FR-AUTH-09). The cache holds IDs, statuses and
+`current_user` verifies the bearer token, applies the default per-user rate
+limit (API §8), then loads the user's status, token version and roles, and the
+organisation's status. These come from a Redis cache (60 s) when present,
+otherwise from the database, so a deactivation or role change takes effect
+within 60 s (FR-AUTH-09). The cache holds IDs, statuses and
 role names only.
 
 Super Admin sessions (tokens without `org`) are rejected until the platform
@@ -25,6 +26,7 @@ from sqlalchemy import text
 from app.core.db import Database
 from app.core.errors import Unauthenticated
 from app.core.permissions import Role
+from app.core.ratelimit import DEFAULT_PER_USER, hit
 from app.core.security import decode_access_token
 from app.core.tenancy import TenantContext
 
@@ -121,8 +123,11 @@ async def current_user(
     if claims.organisation_id is None:
         raise Unauthenticated
 
-    context = TenantContext(organisation_id=claims.organisation_id, user_id=claims.user_id)
     redis: Redis = request.app.state.redis
+    # API §3.2 step 1. Keyed by user, so it runs once the token's signature is verified.
+    await hit(redis, DEFAULT_PER_USER, str(claims.user_id))
+
+    context = TenantContext(organisation_id=claims.organisation_id, user_id=claims.user_id)
     state = await _cached_state(redis, context)
     if state is None:
         state = await _load_state(request.app.state.db, context)

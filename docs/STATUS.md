@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 3, part 3: permissions and current user).
+> **Last updated:** 16 Dec 2026 (Phase 3, part 4: rate limits and lockout).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -37,7 +37,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-AUTH-05 | Password reset via a single-use, expiring (30 min) link | MUST | Partial | `backend/tests/integration/test_auth_functions.py` | Same `user_tokens` functions as FR-AUTH-04, purpose `password_reset`. No reset service, email or endpoints yet. |
 | FR-AUTH-06 | RBAC: permission strings mapped to roles, with data scope (own/team/org/platform) enforced in a server-side… | MUST | Partial | `backend/tests/unit/test_permissions.py`, `backend/tests/unit/test_route_permissions.py` | Permission registry with scopes, role grants for the Phase 3 rows of PRD §14 (users and roles, invites, tenants), `require(...)`, and a test that fails if any route lacks a permission declaration (API-08). Other modules' rows are added with their endpoints. Team-scope target resolution (reporting tree) arrives with employees in Phase 4. No endpoint uses `require` yet. |
 | FR-AUTH-07 | Tenant context comes from the authenticated token, never from client-supplied IDs | MUST | Partial | `backend/tests/integration/test_current_user.py` | `current_user` takes the organisation only from the verified token and loads the user inside that organisation's tenant context, so a token naming another organisation is rejected. No endpoints use it yet. |
-| FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Proposed | — | |
+| FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Partial | `backend/tests/integration/test_ratelimit.py`, `backend/tests/integration/test_current_user.py` | `core/ratelimit.py`: fixed-window limits in Redis with hashed keys; email lockout after 5 failures in 15 min for 15 min; auth limits fail closed (503) and others fail open when Redis is down. The default 300 per user per minute applies to every signed-in request. The login, refresh and recovery limits are defined but not yet applied: their endpoints come next. Client IP is read from the connection; deployment must enable uvicorn proxy headers behind the reverse proxy. |
 | FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Partial | `backend/tests/integration/test_current_user.py` | Every request checks user status, organisation status and token version from a 60 s Redis cache (database fallback if Redis is down), so deactivation takes effect within 60 s. Nothing yet bumps `token_version` or deactivates users (endpoints pending). |
 | FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Proposed | — | |
 | FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Proposed | — | |
@@ -289,3 +289,4 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
 - API **API-08**: route access declarations and scope coverage (pending the owner's approval).
+- API **API-09**: login lockout wording in §5.1 aligned with §8 (pending the owner's approval).

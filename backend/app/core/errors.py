@@ -27,6 +27,11 @@ class AppError(Exception):
         super().__init__(detail or self.title)
         self.detail = detail
 
+    @property
+    def headers(self) -> dict[str, str]:
+        """Extra response headers for this error."""
+        return {}
+
 
 class Unauthenticated(AppError):
     """Missing, expired, invalid or revoked credentials. Never says which (API §2.7)."""
@@ -44,6 +49,20 @@ class Forbidden(AppError):
 
 class Conflict(AppError):
     status, type, title = 409, "conflict", "Conflict"
+
+
+class RateLimited(AppError):
+    """Too many requests; `Retry-After` says when to try again (API §2.7, §8)."""
+
+    status, type, title = 429, "rate-limited", "Too many requests"
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__()
+        self.retry_after_s = max(1, retry_after_s)
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Retry-After": str(self.retry_after_s)}
 
 
 class ServiceUnavailable(AppError):
@@ -70,6 +89,7 @@ def problem(
     title: str,
     detail: str | None = None,
     errors: list[dict[str, str]] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     body: dict[str, Any] = {
         "type": PROBLEM_BASE + type_,
@@ -82,13 +102,20 @@ def problem(
         body["detail"] = detail
     if errors is not None:
         body["errors"] = errors
-    return JSONResponse(body, status_code=status, media_type=PROBLEM_MEDIA_TYPE)
+    return JSONResponse(body, status_code=status, media_type=PROBLEM_MEDIA_TYPE, headers=headers)
 
 
 async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):
         raise exc
-    return problem(request, status=exc.status, type_=exc.type, title=exc.title, detail=exc.detail)
+    return problem(
+        request,
+        status=exc.status,
+        type_=exc.type,
+        title=exc.title,
+        detail=exc.detail,
+        headers=exc.headers,
+    )
 
 
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:

@@ -12,8 +12,10 @@ from pydantic import SecretStr
 from redis import Redis
 from sqlalchemy import Engine, text
 
+from app.core import auth as auth_module
 from app.core.auth import PRINCIPAL_CACHE_TTL_S, CurrentUser
 from app.core.config import Settings
+from app.core.ratelimit import Rule
 from app.core.routing import AUTHENTICATED, declare
 from app.core.security import issue_access_token
 from app.main import create_app
@@ -254,3 +256,19 @@ def test_database_is_used_when_redis_is_unavailable(settings: Settings, people: 
         rejected = client.get(PROBE, headers=bearer(settings, member.user_id, member.org_id))
     assert ok.status_code == 200
     assert rejected.status_code == 401
+
+
+def test_too_many_requests_returns_429_with_retry_after(
+    api: TestClient, settings: Settings, people: People, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        auth_module, "DEFAULT_PER_USER", Rule("test-user", limit=2, window_s=60, fail_closed=False)
+    )
+    member = people.member("employee")
+    headers = bearer(settings, member.user_id, member.org_id)
+    assert [api.get(PROBE, headers=headers).status_code for _ in range(2)] == [200, 200]
+    response = api.get(PROBE, headers=headers)
+    assert response.status_code == 429
+    assert response.headers["content-type"] == "application/problem+json"
+    assert response.json()["type"].endswith("/rate-limited")
+    assert 0 < int(response.headers["Retry-After"]) <= 60
