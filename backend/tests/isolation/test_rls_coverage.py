@@ -1,0 +1,76 @@
+"""Release-blocking checks that every table is covered by RLS (DATABASE §8, §11.1)."""
+
+import pytest
+from sqlalchemy import Engine, text
+
+from tests.isolation.registry import NO_RLS_TABLES, SPECIAL_POLICY_TABLES, TENANT_TABLES
+
+
+@pytest.fixture
+def catalogue(owner_engine: Engine) -> dict[str, tuple[bool, bool, set[str], bool]]:
+    """table -> (RLS enabled, RLS forced, policy names, has organisation_id)."""
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT c.relname,
+                       c.relrowsecurity,
+                       c.relforcerowsecurity,
+                       COALESCE(array_agg(p.policyname) FILTER (WHERE p.policyname IS NOT NULL),
+                                '{}'),
+                       EXISTS (SELECT 1 FROM information_schema.columns col
+                               WHERE col.table_schema = 'public'
+                                 AND col.table_name = c.relname
+                                 AND col.column_name = 'organisation_id')
+                FROM pg_class c
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                LEFT JOIN pg_policies p ON p.schemaname = n.nspname AND p.tablename = c.relname
+                WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+                GROUP BY c.relname, c.relrowsecurity, c.relforcerowsecurity
+            """)
+        ).all()
+    return {row[0]: (row[1], row[2], set(row[3]), row[4]) for row in rows}
+
+
+def test_every_table_is_registered(catalogue: dict[str, tuple[bool, bool, set[str], bool]]) -> None:
+    registered = TENANT_TABLES | SPECIAL_POLICY_TABLES.keys() | NO_RLS_TABLES.keys()
+    assert set(catalogue) - registered == set(), "register new tables in tests/isolation/registry"
+    assert registered - set(catalogue) == set(), "registry lists tables that do not exist"
+
+
+def test_tables_with_organisation_id_are_tenant_tables(
+    catalogue: dict[str, tuple[bool, bool, set[str], bool]],
+) -> None:
+    with_org_column = {name for name, (*_, has_org) in catalogue.items() if has_org}
+    assert with_org_column <= TENANT_TABLES | SPECIAL_POLICY_TABLES.keys()
+
+
+def test_tenant_tables_force_rls_with_tenant_policy(
+    catalogue: dict[str, tuple[bool, bool, set[str], bool]],
+) -> None:
+    for name in TENANT_TABLES:
+        enabled, forced, policies, _ = catalogue[name]
+        assert enabled, f"{name}: RLS must be enabled"
+        assert forced, f"{name}: RLS must be forced"
+        assert "tenant_isolation" in policies, f"{name}: missing tenant_isolation policy"
+
+
+def test_special_tables_force_rls_with_their_policies(
+    catalogue: dict[str, tuple[bool, bool, set[str], bool]],
+) -> None:
+    for name, expected in SPECIAL_POLICY_TABLES.items():
+        enabled, forced, policies, _ = catalogue[name]
+        assert enabled, f"{name}: RLS must be enabled"
+        assert forced, f"{name}: RLS must be forced"
+        assert policies == expected, f"{name}: unexpected policies {policies}"
+
+
+def test_runtime_roles_cannot_bypass_rls(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT rolname, rolsuper, rolbypassrls FROM pg_roles
+                WHERE rolname IN ('hrflow_owner', 'hrflow_app', 'hrflow_platform')
+            """)
+        ).all()
+    assert {row[0] for row in rows} == {"hrflow_owner", "hrflow_app", "hrflow_platform"}
+    assert all(not row[1] and not row[2] for row in rows)
