@@ -1,4 +1,6 @@
 /** Test helpers: synthetic API responses for the auth specs (AGENTS §8.2: synthetic data only). */
+import { useSessionStore } from './session'
+
 export const TOKEN = { access_token: 'tok', token_type: 'bearer', expires_in: 900 }
 
 export const ME = {
@@ -56,4 +58,20 @@ export const SUPER_ADMIN_FIRST_LOGIN = {
   roles: ['super_admin'],
   privacy_notice: null,
   password_change_required: true,
+}
+
+/** A Super Admin after the first password change. */
+export const SUPER_ADMIN = {
+  ...SUPER_ADMIN_FIRST_LOGIN,
+  permissions: { 'platform.tenant.manage': ['platform'] },
+  password_change_required: false,
+}
+
+/** Signs the session store in as `me` without going through the sign-in API. */
+export async function signInAs(
+  me: unknown,
+  fetchMock: { mockResolvedValueOnce: (response: Response) => unknown },
+): Promise<void> {
+  fetchMock.mockResolvedValueOnce(json(200, me))
+  await useSessionStore().loadMe()
 }
