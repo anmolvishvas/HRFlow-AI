@@ -1,24 +1,30 @@
-"""HTTP routes for sign-in sessions and passwords (API §5.1).
+"""HTTP routes for sign-in sessions, passwords, invites and users (API §5.1).
 
 The refresh token lives only in an `HttpOnly; Secure; SameSite=Strict` cookie
 scoped to `/api/v1/auth` (ARCHITECTURE §7.1). The cookie-authenticated routes
 also require `X-Requested-With: HRFlow` and a same-origin `Origin` (API §2.8).
 """
 
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Path, Request, Response, status
 
 from app.core.auth import CurrentUser
 from app.core.config import Settings
 from app.core.errors import Forbidden, Unauthenticated
+from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE
 from app.core.ratelimit import client_ip
 from app.core.routing import API_PREFIX, AUTHENTICATED, PUBLIC, declare
 from app.modules.auth import service
 from app.modules.auth.schemas import (
+    AcceptInviteRequest,
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    InviteDetails,
+    InvitedUser,
+    InviteUserRequest,
     LoginRequest,
     ResetPasswordRequest,
     TokenResponse,
@@ -32,6 +38,7 @@ CSRF_VALUE = "HRFlow"
 USER_AGENT_MAX = 300
 
 router = APIRouter(prefix=AUTH_PATH, tags=["auth"])
+users_router = APIRouter(prefix=f"{API_PREFIX}/users", tags=["users"])
 
 
 def _deps(request: Request) -> AuthDeps:
@@ -163,3 +170,46 @@ async def change_password(
         new_password=body.new_password,
         client=_client(request),
     )
+
+
+@router.get("/invites/{token}", openapi_extra=declare(PUBLIC))
+async def get_invite(
+    token: Annotated[str, Path(min_length=1, max_length=128)], request: Request, response: Response
+) -> InviteDetails:
+    details = await service.invite_details(_deps(request), token=token, client=_client(request))
+    response.headers["Cache-Control"] = "no-store"
+    return details
+
+
+@router.post(
+    "/invites/accept",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=declare(PUBLIC),
+)
+async def accept_invite(body: AcceptInviteRequest, request: Request) -> None:
+    await service.accept_invite(
+        _deps(request), token=body.token, password=body.password, client=_client(request)
+    )
+
+
+@users_router.post(
+    "/invite",
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=declare(AUTH_USER_MANAGE),
+)
+async def invite_user(
+    body: InviteUserRequest, request: Request, principal: CurrentUser
+) -> InvitedUser:
+    return await service.invite_user(_deps(request), principal, body, now=datetime.now(UTC))
+
+
+@users_router.post(
+    "/{user_id}/resend-invite",
+    status_code=status.HTTP_202_ACCEPTED,
+    openapi_extra=declare(AUTH_INVITE_RESEND),
+)
+async def resend_invite(
+    user_id: Annotated[uuid.UUID, Path()], request: Request, principal: CurrentUser
+) -> Response:
+    await service.resend_invite(_deps(request), principal, user_id, now=datetime.now(UTC))
+    return Response(status_code=status.HTTP_202_ACCEPTED)

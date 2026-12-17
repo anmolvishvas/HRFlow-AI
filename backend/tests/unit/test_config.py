@@ -25,6 +25,7 @@ def clean_env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
         "SMTP_USERNAME",
         "SMTP_PASSWORD",
         "RESET_TOKEN_TTL_MIN",
+        "INVITE_TOKEN_TTL_HOURS",
     ]
     for name in [*REQUIRED, *optional]:
         monkeypatch.delenv(name, raising=False)
@@ -114,4 +115,15 @@ def test_reset_links_last_30_minutes_by_default_and_at_most_two_hours(
     assert Settings(_env_file=None).reset_token_ttl.total_seconds() == 30 * 60
     clean_env.setenv("RESET_TOKEN_TTL_MIN", "121")
     with pytest.raises(ValidationError, match="reset_token_ttl_min"):
+        Settings(_env_file=None)
+
+
+def test_invite_links_last_72_hours_by_default_and_at_most_a_week(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    assert Settings(_env_file=None).invite_token_ttl.total_seconds() == 72 * 3600
+    clean_env.setenv("INVITE_TOKEN_TTL_HOURS", "169")
+    with pytest.raises(ValidationError, match="invite_token_ttl_hours"):
         Settings(_env_file=None)

@@ -101,6 +101,7 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `JWT_SECRET` | yes | Access-token signing secret, at least 32 bytes (`openssl rand -base64 48`) |
 | `ACCESS_TOKEN_TTL_MIN` | no | Access-token lifetime in minutes, default 15 |
 | `REFRESH_TOKEN_TTL_DAYS` | no | Refresh-token lifetime in days, default 7 |
+| `INVITE_TOKEN_TTL_HOURS` | no | Invite link lifetime in hours, default 72 (1 to 168) |
 | `RESET_TOKEN_TTL_MIN` | no | Password-reset link lifetime in minutes, default 30 (5 to 120) |
 | `SMTP_HOST`, `SMTP_PORT` | yes | SMTP relay (Mailpit locally: `localhost`, `1025`) |
 | `SMTP_SECURITY` | no | `starttls` (default), `tls`, or `none` (Mailpit; refused in staging and production) |
