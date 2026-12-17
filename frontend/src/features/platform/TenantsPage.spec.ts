@@ -1,5 +1,5 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
-import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
@@ -45,6 +45,12 @@ async function open(): Promise<VueWrapper> {
   return mounted
 }
 
+function button(wrapper: VueWrapper | DOMWrapper<Element>, text: string) {
+  const found = wrapper.findAll('button').find((candidate) => candidate.text() === text)
+  if (!found) throw new Error(`no button "${text}"`)
+  return found
+}
+
 function requestedPages(): (string | null)[] {
   return fetchMock.mock.calls.map(([request]) => new URL(request.url).searchParams.get('page'))
 }
@@ -74,8 +80,8 @@ describe('TenantsPage', () => {
       .findAll('tbody tr')
       .map((row) => row.findAll('td').map((cell) => cell.text()))
     expect(rows).toEqual([
-      ['Synthetic Org 1', 'synthetic-org-1', 'Active', '1', '1', '16 Dec 2026'],
-      ['Synthetic Org 2', 'synthetic-org-2', 'Suspended', '2', '1', '16 Dec 2026'],
+      ['Synthetic Org 1', 'synthetic-org-1', 'Active', '1', '1', '16 Dec 2026', 'Suspend'],
+      ['Synthetic Org 2', 'synthetic-org-2', 'Suspended', '2', '1', '16 Dec 2026', 'Reactivate'],
     ])
     expect(wrapper.text()).toContain('Showing 1–2 of 2')
   })
@@ -121,7 +127,7 @@ describe('TenantsPage', () => {
 
     expect(wrapper.get('[role="alert"]').text()).toContain("Couldn't load tenants.")
     expect(wrapper.get('[role="alert"]').text()).toContain('req-42')
-    await wrapper.get('button').trigger('click')
+    await button(wrapper, 'Retry').trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Synthetic Org 1')
   })
