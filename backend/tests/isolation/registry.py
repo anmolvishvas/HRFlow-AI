@@ -23,14 +23,17 @@ APPEND_ONLY_TABLES: frozenset[str] = frozenset({"audit_logs", "privacy_acknowled
 
 # Every table grant of the platform role (DATABASE §8.1): no employee data, ever.
 # audit_logs only for platform events (organisation_id NULL), through its policy (DB-14).
+# DELETE on organisations only undoes a failed tenant create (DB-15); the tenant overview
+# view holds counts only.
 PLATFORM_GRANTS: dict[str, frozenset[str]] = {
-    "organisations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "organisations": frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
     "audit_logs": frozenset({"SELECT", "INSERT"}),
+    "platform.v_tenant_overview": frozenset({"SELECT"}),
 }
 
 # Tables with RLS but a special policy instead of the standard one (DATABASE §8.3).
 SPECIAL_POLICY_TABLES: dict[str, frozenset[str]] = {
-    "organisations": frozenset({"tenant_isolation", "platform_access"}),
+    "organisations": frozenset({"tenant_isolation", "platform_access", "overview_definer"}),
     # No app policy and no app grant: reached only through AUTH_FUNCTIONS (DATABASE §8.4).
     "refresh_tokens": frozenset({"auth_definer"}),
     "user_tokens": frozenset({"auth_definer"}),
@@ -72,6 +75,8 @@ OWNER_POLICIES: dict[str, tuple[frozenset[str], str]] = {
     "auth_definer": (frozenset({"users", "refresh_tokens", "user_tokens"}), "ALL"),
     "jobs_definer": (frozenset({"background_jobs"}), "SELECT"),
     "email_definer": (frozenset({"email_outbox"}), "SELECT"),
+    # DB-15: the tenant overview view reads organisations as its owner.
+    "overview_definer": (frozenset({"organisations"}), "SELECT"),
 }
 
 # Tables deliberately without RLS (DATABASE §8.3), each with its reason.

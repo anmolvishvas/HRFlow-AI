@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 17 Dec 2026 (Phase 3, part 3h-1: Super Admin sign-in).
+> **Last updated:** 17 Dec 2026 (Phase 3, part 3h-2: tenants).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -40,7 +40,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-AUTH-08 | Login rate limiting and lockout (for example 5 failures in 15 min → temporary lock), implemented with Redis | MUST | Partial | `backend/tests/integration/test_ratelimit.py`, `backend/tests/integration/test_auth_sessions.py` | Email lockout (5 failures in 15 min → 15 min) and login-per-IP and refresh-per-user limits are applied; default per-user limit on signed-in requests. Recovery limits (forgot password, invites) are applied with those endpoints. Client IP is read from the connection; deployment must enable uvicorn proxy headers. |
 | FR-AUTH-09 | Deactivating a user or changing a role takes effect within one access-token lifetime at most | MUST | Partial | `backend/tests/integration/test_current_user.py`, `backend/tests/integration/test_user_management.py` | Every request checks user status, organisation status and token version from a 60 s Redis cache (database fallback if Redis is down). Role changes and deactivation bump `token_version` and clear the cache, so they take effect on the next request; deactivation also revokes refresh tokens (API-16). API done; the user management screen is pending (part 3i). |
 | FR-AUTH-10 | Audit events: login success and failure, logout, password reset, role change, user deactivation, invite sent | MUST | Partial | `backend/tests/integration/test_auth_sessions.py` | Audited: login success, failure and lockout; refresh-token reuse; logout; password reset requested and completed; password change and failed change attempts. Failures for unknown emails are logged without the email (API-10). Invites sent, resent and accepted are audited (the invite entry records the roles granted). Role changes (old and new roles), deactivation and reactivation are audited (`backend/tests/integration/test_user_management.py`). Every listed event is now recorded by the API; kept Partial until the sign-in and admin screens (part 3i) exercise them end to end. |
-| FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Partial | `backend/tests/integration/test_super_admin_sign_in.py`, `backend/tests/isolation/test_rls_coverage.py` | Done: the first Super Admin is created by `make bootstrap` (once; the platform role cannot create more), signs in, refreshes and logs out without an organisation, must change the bootstrap password first (`/me` reports it), gets 404 from tenant routes, and is audited as platform events (DB-14, API-17). Missing: the tenants endpoints (create with the first Org Admin invite, suspend, reactivate, list with metadata) and the gate that keeps platform routes closed until the password is changed (part 3h-2); the console screens (part 3i). |
+| FR-AUTH-11 | Super Admin tenant management: create, suspend and reactivate tenants; view tenant-level metadata (name, us… | MUST | Partial | `backend/tests/integration/test_platform_tenants.py`, `backend/tests/integration/test_super_admin_sign_in.py`, `backend/tests/isolation/test_rls_coverage.py` | API done: `make bootstrap` creates the first Super Admin, who signs in without an organisation and must replace the bootstrap password before any platform route opens (403 `password-change-required`); `GET`/`POST`/`PATCH /platform/tenants` list tenants (name, slug, status, active and invited user counts), create one with its first Org Admin invite, and suspend or reactivate it (suspension ends its sessions at once). Tenant users get 404. All audited as platform events (DB-14, DB-15, API-17, API-18). Missing: AI usage in the tenant metadata (needs `llm_call_logs`, Phase 9), the console screens (part 3i). |
 | FR-AUTH-12 | TOTP-based two-factor authentication, optional per user and enforceable per role | COULD | Proposed | — | |
 | FR-AUTH-13 | SSO (Google or Microsoft) | Out of scope | Out of scope | — | |
 
@@ -248,7 +248,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-CMP-03 | Data deletion or anonymisation for exited employees and rejected candidates after the retention period, run… | SHOULD | Proposed | — | |
 | FR-CMP-04 | The product states that it is *designed with India's Digital Personal Data Protection Act, 2023 principles… | MUST | Proposed | — | |
 | FR-ADM-01 | Org Admin settings: organisation profile, users and roles, leave and attendance settings, payroll settings… | MUST | Proposed | — | |
-| FR-ADM-02 | Super Admin console: tenants, platform health (service status, queue depth), aggregate AI usage | MUST | Proposed | — | |
+| FR-ADM-02 | Super Admin console: tenants, platform health (service status, queue depth), aggregate AI usage | MUST | Partial | `backend/tests/integration/test_platform_tenants.py` | Tenants API done (see FR-AUTH-11). Missing: `GET /platform/health`, `GET /platform/ai-usage`, and every console screen. |
 
 ## Success criteria and measurements (PRD §19.3)
 
@@ -287,11 +287,13 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 - Email: a send interrupted during its fifth and last attempt stays `sending` (it is not sent again, and not marked `failed`).
 - Password recovery: a forgot request for an active account does a little more work (a token and an outbox row) than one for an unknown email, so response times differ by a few milliseconds. The answer itself is identical; not yet measured.
 - Invites: because emails are unique across organisations (DB-01), inviting an address that has an account in another organisation returns 409, which tells the Org Admin that the address is registered somewhere (API-14).
+- Creating a tenant does not yet create its defaults (`organisation_settings`, leave types, salary components; DATABASE §11.2): each arrives with the module that owns it (API-18).
 - `pnpm audit` reports 4 moderate-severity advisories in development dependencies (CI fails only on high or critical); to be reviewed when dependencies are next upgraded.
 
 ## Open decisions
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
-- DB **DB-14**: Super Admin sign-in and bootstrap: `users.password_change_required`, three definer functions, platform audit events (pending the owner's approval).
-- API **API-17**: Super Admin sessions: same auth routes, 404 on tenant routes, no privacy gate, `/me` changes, new password must differ, platform audit events (pending the owner's approval).
+- DB **DB-15**: tenant overview view and `DELETE` on `organisations` to undo a failed create (pending the owner's approval).
+- API **API-18**: tenant management details: one permission, 403 `password-change-required` on platform routes, create rollback, how the first invite is audited, `PATCH {status}` without `version`, immediate suspension, no detail route, tenant defaults deferred to their modules (pending the owner's approval).
+- **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.
