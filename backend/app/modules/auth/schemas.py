@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -44,18 +45,53 @@ class PasswordResetEmail(BaseModel):
     expires_in_minutes: int = Field(ge=1)
 
 
+def _tenant_roles_once_each(roles: list[Role]) -> list[Role]:
+    if not set(roles) <= TENANT_ROLES:
+        raise ValueError("Only organisation roles can be granted.")
+    if len(set(roles)) != len(roles):
+        raise ValueError("List each role once.")
+    return roles
+
+
 class InviteUserRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254, pattern=EMAIL_PATTERN)
     roles: list[Role] = Field(min_length=1, max_length=len(TENANT_ROLES))
 
-    @field_validator("roles")
-    @classmethod
-    def _tenant_roles_once_each(cls, roles: list[Role]) -> list[Role]:
-        if not set(roles) <= TENANT_ROLES:
-            raise ValueError("Only organisation roles can be granted.")
-        if len(set(roles)) != len(roles):
-            raise ValueError("List each role once.")
-        return roles
+    _roles = field_validator("roles")(_tenant_roles_once_each)
+
+
+class UserStatus(StrEnum):
+    """Matches the CHECK on `users.status` (DATABASE §5.1)."""
+
+    INVITED = "invited"
+    ACTIVE = "active"
+    DEACTIVATED = "deactivated"
+
+
+class UserSort(StrEnum):
+    CREATED_AT = "created_at"
+    CREATED_AT_DESC = "-created_at"
+    EMAIL = "email"
+    EMAIL_DESC = "-email"
+
+
+class UserSummary(BaseModel):
+    """A user in the organisation's user list (API §5.1)."""
+
+    id: uuid.UUID
+    email: str
+    status: UserStatus
+    roles: list[Role]
+    last_login_at: datetime | None
+    created_at: datetime
+    version: int = Field(description="Send back with role changes (API-16)")
+
+
+class ReplaceRolesRequest(BaseModel):
+    roles: list[Role] = Field(min_length=1, max_length=len(TENANT_ROLES))
+    version: int = Field(ge=1)
+
+    _roles = field_validator("roles")(_tenant_roles_once_each)
 
 
 class InvitedUser(BaseModel):
