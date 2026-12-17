@@ -1,11 +1,12 @@
 """Request and response bodies for the auth endpoints (API §5.1)."""
 
 import uuid
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.core.permissions import TENANT_ROLES, Role
+from app.core.permissions import TENANT_ROLES, Role, Scope
 from app.core.security import MAX_PASSWORD_LENGTH
 
 # A light shape check; the invite email itself proves the address works.
@@ -82,6 +83,43 @@ class InviteEmail(BaseModel):
     organisation_name: str = Field(min_length=1, max_length=200)
     invite_url: str = Field(min_length=1, max_length=500)
     expires_in_hours: int = Field(ge=1)
+
+
+class OrganisationSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+class PrivacyStatus(BaseModel):
+    notice_version: str
+    acknowledged: bool
+    acknowledged_at: datetime | None
+
+
+class MeResponse(BaseModel):
+    """The signed-in user (API §5.1). `permissions` are for display only: the server
+    checks every call."""
+
+    id: uuid.UUID
+    email: str
+    status: str
+    organisation: OrganisationSummary
+    roles: list[Role]
+    permissions: dict[str, list[Scope]]
+    employee_id: uuid.UUID | None = Field(
+        description="The linked employee record; always null until the employees module"
+    )
+    privacy_notice: PrivacyStatus
+
+
+class PrivacyNotice(BaseModel):
+    version: str
+    body: str = Field(description="Markdown; render with the sanitising renderer")
+    acknowledged_at: datetime | None
+
+
+class AcknowledgeNoticeRequest(BaseModel):
+    notice_version: str = Field(min_length=1, max_length=40)
 
 
 class TokenResponse(BaseModel):

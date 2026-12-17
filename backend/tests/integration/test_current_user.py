@@ -13,7 +13,7 @@ from redis import Redis
 from sqlalchemy import Engine, text
 
 from app.core import auth as auth_module
-from app.core.auth import PRINCIPAL_CACHE_TTL_S, CurrentUser
+from app.core.auth import PRINCIPAL_CACHE_TTL_S, PRIVACY_NOTICE_VERSION, CurrentUser
 from app.core.config import Settings
 from app.core.ratelimit import Rule
 from app.core.routing import AUTHENTICATED, declare
@@ -61,6 +61,13 @@ class Member:
     user_id: uuid.UUID
 
 
+# Most tests act as users who already acknowledged the privacy notice (FR-CMP-01).
+ACKNOWLEDGE = text(
+    "INSERT INTO privacy_acknowledgements (organisation_id, user_id, notice_version) "
+    "VALUES (:o, :u, :v)"
+).bindparams(v=PRIVACY_NOTICE_VERSION)
+
+
 class People:
     def __init__(self, platform_engine: Engine, app_engine: Engine) -> None:
         self.platform_engine = platform_engine
@@ -74,7 +81,9 @@ class People:
             ).scalar_one()
         return org_id
 
-    def member(self, *roles: str, org_id: uuid.UUID | None = None) -> Member:
+    def member(
+        self, *roles: str, org_id: uuid.UUID | None = None, acknowledged: bool = True
+    ) -> Member:
         org_id = org_id or self.organisation()
         with self.app_engine.begin() as connection:
             connection.execute(
@@ -95,6 +104,8 @@ class People:
                     """),
                     {"o": org_id, "u": user_id, "r": role},
                 )
+            if acknowledged:
+                connection.execute(ACKNOWLEDGE, {"o": org_id, "u": user_id})
         return Member(org_id, user_id)
 
     def set_user_status(self, member: Member, status: str) -> None:

@@ -9,12 +9,17 @@ email has an account (FR-AUTH-05). Reset and change end every session.
 
 Invites: an Org Admin invites a user, who sets their first password from a
 single-use, expiring link (FR-AUTH-04).
+
+The signed-in user: `/me` and the privacy notice (FR-CMP-01), both available
+before the notice is acknowledged.
 """
 
 import ipaddress
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
+from importlib import resources
 
 import structlog
 from redis.asyncio import Redis
@@ -23,12 +28,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor, AuditOutcome
-from app.core.auth import Principal, evict_principal, load_user_state
+from app.core.auth import PRIVACY_NOTICE_VERSION, Principal, evict_principal, load_user_state
 from app.core.config import Settings
 from app.core.db import Database
 from app.core.email import EmailTemplate, RenderedEmail
 from app.core.errors import Conflict, FieldError, NotFound, Unauthenticated, ValidationError
-from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE, Scope, require
+from app.core.permissions import (
+    AUTH_INVITE_RESEND,
+    AUTH_USER_MANAGE,
+    Scope,
+    effective_permissions,
+    require,
+)
 from app.core.security import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -45,11 +56,16 @@ from app.core.tenancy import TenantContext
 from app.modules.auth import repository
 from app.modules.auth.repository import InviteTarget, LoginCandidate, StoredRefreshToken
 from app.modules.auth.schemas import (
+    AcknowledgeNoticeRequest,
     InviteDetails,
     InvitedUser,
     InviteEmail,
     InviteUserRequest,
+    MeResponse,
+    OrganisationSummary,
     PasswordResetEmail,
+    PrivacyNotice,
+    PrivacyStatus,
 )
 
 _log = structlog.get_logger("auth")
@@ -626,3 +642,69 @@ async def accept_invite(deps: AuthDeps, *, token: str, password: str, client: Cl
             ip_address=client.audit_ip,
             user_agent=client.user_agent,
         )
+
+
+# --- The signed-in user and the privacy notice ------------------------------------------
+
+STALE_NOTICE = "The privacy notice has changed. Reload it and acknowledge the new version."
+
+
+@cache
+def privacy_notice_text() -> str:
+    """The current notice (API-15): one platform-wide text, versioned with the code."""
+    return resources.files("app.core").joinpath("data/privacy_notice.md").read_text("utf-8")
+
+
+async def get_me(deps: AuthDeps, principal: Principal) -> MeResponse:
+    """The caller's account, organisation, roles, effective permissions and privacy
+    status (API §5.1). Permissions come from the roles in the database."""
+    async with deps.db.transaction(principal.tenant_context) as session:
+        row = await repository.me(session, principal.user_id)
+        acknowledged = await repository.acknowledged_at(
+            session, principal.user_id, PRIVACY_NOTICE_VERSION
+        )
+    if row is None:
+        raise Unauthenticated
+    permissions = effective_permissions(principal.roles)
+    return MeResponse(
+        id=principal.user_id,
+        email=row.email,
+        status=row.status,
+        organisation=OrganisationSummary(id=row.organisation_id, name=row.organisation_name),
+        roles=sorted(principal.roles),
+        permissions={key: sorted(scopes) for key, scopes in sorted(permissions.items())},
+        employee_id=None,
+        privacy_notice=PrivacyStatus(
+            notice_version=PRIVACY_NOTICE_VERSION,
+            acknowledged=acknowledged is not None,
+            acknowledged_at=acknowledged,
+        ),
+    )
+
+
+async def get_privacy_notice(deps: AuthDeps, principal: Principal) -> PrivacyNotice:
+    async with deps.db.transaction(principal.tenant_context) as session:
+        acknowledged = await repository.acknowledged_at(
+            session, principal.user_id, PRIVACY_NOTICE_VERSION
+        )
+    return PrivacyNotice(
+        version=PRIVACY_NOTICE_VERSION, body=privacy_notice_text(), acknowledged_at=acknowledged
+    )
+
+
+async def acknowledge_privacy_notice(
+    deps: AuthDeps, principal: Principal, body: AcknowledgeNoticeRequest
+) -> None:
+    """Record that the caller acknowledged the current notice (FR-CMP-01).
+
+    Only the current version can be acknowledged: an older one is 409, so the
+    record always matches a text the user was shown.
+    """
+    if body.notice_version != PRIVACY_NOTICE_VERSION:
+        raise Conflict(STALE_NOTICE)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        await repository.acknowledge(
+            session, principal.organisation_id, principal.user_id, PRIVACY_NOTICE_VERSION
+        )
+    # The cached session state says "not acknowledged"; drop it so access opens now.
+    await evict_principal(deps.redis, principal.tenant_context)

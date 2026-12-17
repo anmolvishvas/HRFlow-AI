@@ -303,3 +303,56 @@ async def activate_invited_user(
         )
     ).one_or_none()
     return row is not None
+
+
+@dataclass(frozen=True, slots=True)
+class MeRow:
+    email: str
+    status: str
+    organisation_id: uuid.UUID
+    organisation_name: str
+
+
+async def me(session: AsyncSession, user_id: uuid.UUID) -> MeRow | None:
+    row = (
+        await session.execute(
+            text("""
+                SELECT u.email, u.status, o.id AS organisation_id, o.name AS organisation_name
+                FROM users u JOIN organisations o ON o.id = u.organisation_id
+                WHERE u.id = :id
+            """),
+            {"id": user_id},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return MeRow(row.email, row.status, row.organisation_id, row.organisation_name)
+
+
+async def acknowledged_at(
+    session: AsyncSession, user_id: uuid.UUID, notice_version: str
+) -> datetime | None:
+    at: datetime | None = (
+        await session.execute(
+            text("""
+                SELECT acknowledged_at FROM privacy_acknowledgements
+                WHERE user_id = :user_id AND notice_version = :version
+            """),
+            {"user_id": user_id, "version": notice_version},
+        )
+    ).scalar_one_or_none()
+    return at
+
+
+async def acknowledge(
+    session: AsyncSession, organisation_id: uuid.UUID, user_id: uuid.UUID, notice_version: str
+) -> None:
+    """Record consent. Append-only (DB-10): acknowledging again changes nothing."""
+    await session.execute(
+        text("""
+            INSERT INTO privacy_acknowledgements (organisation_id, user_id, notice_version)
+            VALUES (:organisation_id, :user_id, :version)
+            ON CONFLICT (user_id, notice_version) DO NOTHING
+        """),
+        {"organisation_id": organisation_id, "user_id": user_id, "version": notice_version},
+    )

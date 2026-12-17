@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Path, Request, Response, status
 
-from app.core.auth import CurrentUser
+from app.core.auth import CurrentUser, SignedInUser
 from app.core.config import Settings
 from app.core.errors import Forbidden, Unauthenticated
 from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE
@@ -20,12 +20,15 @@ from app.core.routing import API_PREFIX, AUTHENTICATED, PUBLIC, declare
 from app.modules.auth import service
 from app.modules.auth.schemas import (
     AcceptInviteRequest,
+    AcknowledgeNoticeRequest,
     ChangePasswordRequest,
     ForgotPasswordRequest,
     InviteDetails,
     InvitedUser,
     InviteUserRequest,
     LoginRequest,
+    MeResponse,
+    PrivacyNotice,
     ResetPasswordRequest,
     TokenResponse,
 )
@@ -39,6 +42,8 @@ USER_AGENT_MAX = 300
 
 router = APIRouter(prefix=AUTH_PATH, tags=["auth"])
 users_router = APIRouter(prefix=f"{API_PREFIX}/users", tags=["users"])
+# /me and /privacy-notice/* work before the notice is acknowledged (API §3.2 step 4).
+me_router = APIRouter(prefix=API_PREFIX, tags=["me"])
 
 
 def _deps(request: Request) -> AuthDeps:
@@ -161,7 +166,7 @@ async def reset_password(body: ResetPasswordRequest, request: Request) -> None:
     openapi_extra=declare(AUTHENTICATED),
 )
 async def change_password(
-    body: ChangePasswordRequest, request: Request, principal: CurrentUser
+    body: ChangePasswordRequest, request: Request, principal: SignedInUser
 ) -> None:
     await service.change_password(
         _deps(request),
@@ -213,3 +218,25 @@ async def resend_invite(
 ) -> Response:
     await service.resend_invite(_deps(request), principal, user_id, now=datetime.now(UTC))
     return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+@me_router.get("/me", openapi_extra=declare(AUTHENTICATED))
+async def me(request: Request, response: Response, principal: SignedInUser) -> MeResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return await service.get_me(_deps(request), principal)
+
+
+@me_router.get("/privacy-notice", openapi_extra=declare(AUTHENTICATED))
+async def privacy_notice(request: Request, principal: SignedInUser) -> PrivacyNotice:
+    return await service.get_privacy_notice(_deps(request), principal)
+
+
+@me_router.post(
+    "/privacy-notice/acknowledge",
+    status_code=status.HTTP_204_NO_CONTENT,
+    openapi_extra=declare(AUTHENTICATED),
+)
+async def acknowledge_privacy_notice(
+    body: AcknowledgeNoticeRequest, request: Request, principal: SignedInUser
+) -> None:
+    await service.acknowledge_privacy_notice(_deps(request), principal, body)
