@@ -79,6 +79,12 @@ class Forbidden(AppError):
     status, type, title = 403, "forbidden", "Not allowed"
 
 
+class PrivacyAckRequired(AppError):
+    """The current privacy notice is not yet acknowledged (API §3.2 step 4; FR-CMP-01)."""
+
+    status, type, title = 403, "privacy-ack-required", "Privacy notice not acknowledged"
+
+
 class Conflict(AppError):
     status, type, title = 409, "conflict", "Conflict"
 

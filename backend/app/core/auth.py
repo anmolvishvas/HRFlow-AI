@@ -7,6 +7,11 @@ otherwise from the database, so a deactivation or role change takes effect
 within 60 s (FR-AUTH-09). The cache holds IDs, statuses and
 role names only.
 
+Routes depend on `CurrentUser`, which also requires the current privacy notice
+to be acknowledged (API §3.2 step 4; FR-CMP-01). Only `/auth/*`, `/me` and
+`/privacy-notice/*` use `SignedInUser`, which skips that check, so a new route
+cannot forget it.
+
 Super Admin sessions (tokens without `org`) are rejected until the platform
 module provides their lookup.
 """
@@ -24,7 +29,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 
 from app.core.db import Database
-from app.core.errors import Unauthenticated
+from app.core.errors import PrivacyAckRequired, Unauthenticated
 from app.core.permissions import Role
 from app.core.ratelimit import DEFAULT_PER_USER, hit
 from app.core.security import decode_access_token
@@ -32,17 +37,25 @@ from app.core.tenancy import TenantContext
 
 PRINCIPAL_CACHE_TTL_S = 60
 
+# FR-CMP-01. The notice text is `app/core/data/privacy_notice.md` (API-15). Changing
+# the text means a new version, which every user acknowledges again.
+PRIVACY_NOTICE_VERSION = "2026-12-v1"
+
 _bearer = HTTPBearer(auto_error=False)
 _log = structlog.get_logger("auth")
 
 _LOAD_STATE = text("""
     SELECT u.status, u.token_version, o.status AS organisation_status,
-           coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles
+           coalesce(array_agg(r.role) FILTER (WHERE r.role IS NOT NULL), '{}') AS roles,
+           EXISTS (
+               SELECT 1 FROM privacy_acknowledgements p
+               WHERE p.user_id = u.id AND p.notice_version = :notice_version
+           ) AS privacy_acknowledged
     FROM users u
     JOIN organisations o ON o.id = u.organisation_id
     LEFT JOIN user_roles r ON r.user_id = u.id
     WHERE u.id = :user_id
-    GROUP BY u.status, u.token_version, o.status
+    GROUP BY u.id, u.status, u.token_version, o.status
 """)
 
 
@@ -53,6 +66,7 @@ class Principal:
     user_id: uuid.UUID
     organisation_id: uuid.UUID
     roles: frozenset[Role]
+    privacy_acknowledged: bool
 
     @property
     def tenant_context(self) -> TenantContext:
@@ -65,6 +79,7 @@ class UserState:
     token_version: int
     organisation_status: str
     roles: tuple[str, ...]
+    privacy_acknowledged: bool
 
     def allows(self, token_version: int) -> bool:
         """Whether a session with `token_version` may act (API §3.2 step 3)."""
@@ -89,8 +104,14 @@ async def _cached_state(redis: Redis, context: TenantContext) -> UserState | Non
     if raw is None:
         return None
     data: dict[str, Any] = json.loads(raw)
+    if "privacy_acknowledged" not in data:
+        return None  # written before this field existed
     return UserState(
-        data["status"], data["token_version"], data["organisation_status"], tuple(data["roles"])
+        data["status"],
+        data["token_version"],
+        data["organisation_status"],
+        tuple(data["roles"]),
+        bool(data["privacy_acknowledged"]),
     )
 
 
@@ -100,6 +121,7 @@ async def _store_state(redis: Redis, context: TenantContext, state: UserState) -
         "token_version": state.token_version,
         "organisation_status": state.organisation_status,
         "roles": list(state.roles),
+        "privacy_acknowledged": state.privacy_acknowledged,
     }
     try:
         await redis.set(_cache_key(context), json.dumps(payload), ex=PRINCIPAL_CACHE_TTL_S)
@@ -125,10 +147,21 @@ async def load_user_state(db: Database, context: TenantContext) -> UserState | N
     organisation and a forged `org` claim finds nothing.
     """
     async with db.transaction(context) as session:
-        row = (await session.execute(_LOAD_STATE, {"user_id": context.user_id})).one_or_none()
+        row = (
+            await session.execute(
+                _LOAD_STATE,
+                {"user_id": context.user_id, "notice_version": PRIVACY_NOTICE_VERSION},
+            )
+        ).one_or_none()
     if row is None:
         return None
-    return UserState(row.status, row.token_version, row.organisation_status, tuple(row.roles))
+    return UserState(
+        row.status,
+        row.token_version,
+        row.organisation_status,
+        tuple(row.roles),
+        row.privacy_acknowledged,
+    )
 
 
 async def current_user(
@@ -167,7 +200,18 @@ async def current_user(
         user_id=claims.user_id,
         organisation_id=claims.organisation_id,
         roles=frozenset(Role(role) for role in state.roles),
+        privacy_acknowledged=state.privacy_acknowledged,
     )
 
 
-CurrentUser = Annotated[Principal, Depends(current_user)]
+async def acknowledged_user(principal: Annotated[Principal, Depends(current_user)]) -> Principal:
+    """`current_user`, but 403 `privacy-ack-required` until the notice is acknowledged."""
+    if not principal.privacy_acknowledged:
+        raise PrivacyAckRequired
+    return principal
+
+
+# Every route except /auth/*, /me and /privacy-notice/* (API §3.2 step 4).
+CurrentUser = Annotated[Principal, Depends(acknowledged_user)]
+# Only for the routes a user needs before acknowledging the notice.
+SignedInUser = Annotated[Principal, Depends(current_user)]

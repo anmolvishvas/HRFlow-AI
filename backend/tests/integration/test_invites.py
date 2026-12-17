@@ -24,6 +24,7 @@ from tests.integration.test_auth_sessions import (
     fresh_ip_limit,
     login,
 )
+from tests.integration.test_current_user import ACKNOWLEDGE
 from tests.integration.test_password_recovery import (
     NEW_PASSWORD,
     bearer,
@@ -69,6 +70,7 @@ def add_member(accounts: Accounts, org_id: uuid.UUID, role: str) -> Account:
             text("INSERT INTO user_roles (organisation_id, user_id, role) VALUES (:o, :u, :r)"),
             {"o": org_id, "u": user_id, "r": role},
         )
+        connection.execute(ACKNOWLEDGE, {"o": org_id, "u": user_id})
     return Account(org_id, user_id, address)
 
 

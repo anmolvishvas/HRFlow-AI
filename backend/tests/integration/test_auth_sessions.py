@@ -16,6 +16,7 @@ from app.core.config import Settings
 from app.core.security import hash_password
 from app.main import create_app
 from app.modules.auth.api import REFRESH_COOKIE
+from tests.integration.test_current_user import ACKNOWLEDGE
 
 pytestmark = pytest.mark.usefixtures("clean_database")
 
@@ -62,7 +63,13 @@ class Accounts:
             )
             yield connection
 
-    def create(self, *, status: str = "active", password: str | None = PASSWORD) -> Account:
+    def create(
+        self,
+        *,
+        status: str = "active",
+        password: str | None = PASSWORD,
+        acknowledged: bool = True,
+    ) -> Account:
         with self.platform_engine.begin() as connection:
             org_id: uuid.UUID = connection.execute(
                 text(
@@ -91,6 +98,8 @@ class Accounts:
                 """),
                 {"o": org_id, "u": user_id},
             )
+            if acknowledged:
+                connection.execute(ACKNOWLEDGE, {"o": org_id, "u": user_id})
         return Account(org_id, user_id, email)
 
     def set_status(self, account: Account, status: str) -> None:

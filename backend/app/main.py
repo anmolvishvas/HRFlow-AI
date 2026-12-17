@@ -12,8 +12,8 @@ from app.core.errors import register_error_handlers
 from app.core.logging import RequestContextMiddleware, configure_logging
 from app.core.redis import create_redis
 from app.core.routing import API_PREFIX
+from app.modules.auth.api import me_router, users_router
 from app.modules.auth.api import router as auth_router
-from app.modules.auth.api import users_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -49,5 +49,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(auth_router)
     app.include_router(users_router)
+    app.include_router(me_router)
     app.include_router(jobs.router)
     return app

@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 16 Dec 2026 (Phase 3, part 3g-2: invites).
+> **Last updated:** 16 Dec 2026 (Phase 3, part 3g-3: `/me` and privacy notice).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -243,7 +243,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-AUD-02 | Audit viewer for Org Admin and HR Manager with filters (actor, entity, action, date) | MUST | Proposed | — | |
 | FR-AUD-03 | Audit entries cannot be edited or deleted through the application | MUST | Partial | `tests/isolation/test_tenant_isolation.py`, `test_rls_coverage.py` | Edits and deletes are refused by database grants (app role has INSERT and SELECT only). Configurable retention is not built. |
 | FR-ANL-01 | Role-based home dashboards | MUST | Proposed | — | |
-| FR-CMP-01 | Privacy notice shown on first login (what data is collected and why, AI processing disclosure) | MUST | Partial | `backend/tests/isolation/` | `privacy_acknowledgements` table (append-only, tenant-isolated). No notice text, endpoints, request gate or UI yet. Super Admins have no organisation, so this table cannot record their acknowledgement; how the gate treats them is decided with the endpoints. |
+| FR-CMP-01 | Privacy notice shown on first login (what data is collected and why, AI processing disclosure) | MUST | Partial | `backend/tests/integration/test_me_and_privacy.py`, `backend/tests/isolation/` | API done: the notice text (`app/core/data/privacy_notice.md`, version `2026-12-v1`, API-15; covers data held and why, who sees it, AI processing, retention), `GET /privacy-notice`, `POST /privacy-notice/acknowledge` (current version only; append-only record), and the request check: until the current notice is acknowledged, every route except `/auth/*`, `/me` and `/privacy-notice/*` returns 403 `privacy-ack-required` (the default `CurrentUser` dependency, so new routes get it). Missing: the notice screen (part 3i). Super Admins have no organisation, so the table cannot record their acknowledgement; they do not reach tenant routes, and their handling is decided with the platform module (part 3h). |
 | FR-CMP-02 | Employee "My data" view: all personal data held about them, exportable as JSON/CSV | SHOULD | Proposed | — | |
 | FR-CMP-03 | Data deletion or anonymisation for exited employees and rejected candidates after the retention period, run… | SHOULD | Proposed | — | |
 | FR-CMP-04 | The product states that it is *designed with India's Digital Personal Data Protection Act, 2023 principles… | MUST | Proposed | — | |
@@ -293,4 +293,4 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - PRD **D-16**: monthly LLM budget amount.
-- API **API-14**: invite details: link format, 409 for an email used anywhere, accept without sign-in, resend answer (pending the owner's approval).
+- API **API-15**: privacy notice source and versions, and the notice text itself (pending the owner's approval).
