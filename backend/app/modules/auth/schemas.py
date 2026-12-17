@@ -139,13 +139,18 @@ class MeResponse(BaseModel):
     id: uuid.UUID
     email: str
     status: str
-    organisation: OrganisationSummary
+    organisation: OrganisationSummary | None = Field(description="Null for a Super Admin")
     roles: list[Role]
     permissions: dict[str, list[Scope]]
     employee_id: uuid.UUID | None = Field(
         description="The linked employee record; always null until the employees module"
     )
-    privacy_notice: PrivacyStatus
+    privacy_notice: PrivacyStatus | None = Field(
+        description="Null for a Super Admin, who has no privacy gate (API-17)"
+    )
+    password_change_required: bool = Field(
+        description="True until a bootstrap Super Admin changes their first password (DB-14)"
+    )
 
 
 class PrivacyNotice(BaseModel):

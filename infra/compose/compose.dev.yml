@@ -40,6 +40,24 @@ services:
       postgres:
         condition: service_healthy
 
+  # One-off job for `make bootstrap`: creates the first Super Admin, then exits (DB-14).
+  # Only this job receives the bootstrap credentials; the api and worker never do.
+  bootstrap:
+    profiles: ["bootstrap"]
+    build:
+      context: ../../backend
+      target: dev
+    command: ["python", "-m", "app.seed.bootstrap"]
+    environment:
+      <<: *backend-env
+      BOOTSTRAP_SUPERADMIN_EMAIL: ${BOOTSTRAP_SUPERADMIN_EMAIL:-}
+      BOOTSTRAP_SUPERADMIN_PASSWORD: ${BOOTSTRAP_SUPERADMIN_PASSWORD:-}
+    volumes:
+      - ../../backend:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     build:
       context: ../../backend

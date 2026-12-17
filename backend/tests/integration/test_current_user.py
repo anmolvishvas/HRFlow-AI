@@ -230,12 +230,15 @@ def test_unknown_user_is_rejected(api: TestClient, settings: Settings, people: P
     assert_unauthenticated(response.status_code, response.json())
 
 
-def test_super_admin_tokens_are_not_accepted_yet(
+def test_token_without_organisation_for_a_non_super_admin_is_rejected(
     api: TestClient, settings: Settings, people: People
 ) -> None:
-    # Fails closed until the platform module adds the Super Admin lookup.
-    response = api.get(PROBE, headers=bearer(settings, uuid.uuid4(), None))
-    assert_unauthenticated(response.status_code, response.json())
+    # A token with no `org` is checked as a Super Admin's (DB-14); a tenant user or an
+    # unknown ID is not one, so it fails closed.
+    member = people.member("org_admin")
+    for user_id in (member.user_id, uuid.uuid4()):
+        response = api.get(PROBE, headers=bearer(settings, user_id, None))
+        assert_unauthenticated(response.status_code, response.json())
 
 
 def test_state_is_cached_for_at_most_60_seconds(

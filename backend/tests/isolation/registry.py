@@ -21,6 +21,13 @@ TENANT_TABLES: frozenset[str] = frozenset(
 # Tenant tables the app role may only INSERT and SELECT (DATABASE §8.1).
 APPEND_ONLY_TABLES: frozenset[str] = frozenset({"audit_logs", "privacy_acknowledgements"})
 
+# Every table grant of the platform role (DATABASE §8.1): no employee data, ever.
+# audit_logs only for platform events (organisation_id NULL), through its policy (DB-14).
+PLATFORM_GRANTS: dict[str, frozenset[str]] = {
+    "organisations": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "audit_logs": frozenset({"SELECT", "INSERT"}),
+}
+
 # Tables with RLS but a special policy instead of the standard one (DATABASE §8.3).
 SPECIAL_POLICY_TABLES: dict[str, frozenset[str]] = {
     "organisations": frozenset({"tenant_isolation", "platform_access"}),
@@ -45,13 +52,20 @@ AUTH_FUNCTIONS: frozenset[str] = frozenset(
         "auth_user_token",
         "auth_issue_user_token",
         "auth_consume_user_token",
+        # DB-14: Super Admin state and password change.
+        "auth_platform_admin",
+        "auth_set_platform_admin_password",
     }
 )
 # DB-11: the worker's sweep lists stranded queued jobs across organisations.
 JOB_FUNCTIONS: frozenset[str] = frozenset({"jobs_stale_queued"})
 # DB-13: the email sender lists due outbox rows across organisations.
 EMAIL_FUNCTIONS: frozenset[str] = frozenset({"email_due_outbox"})
-DEFINER_FUNCTIONS: frozenset[str] = AUTH_FUNCTIONS | JOB_FUNCTIONS | EMAIL_FUNCTIONS
+# DB-14: the bootstrap command creates the first Super Admin with the platform role.
+PLATFORM_FUNCTIONS: frozenset[str] = frozenset({"auth_bootstrap_platform_admin"})
+DEFINER_FUNCTIONS: frozenset[str] = (
+    AUTH_FUNCTIONS | JOB_FUNCTIONS | EMAIL_FUNCTIONS | PLATFORM_FUNCTIONS
+)
 
 # Owner-only policies the definer functions rely on: name -> (tables, command).
 OWNER_POLICIES: dict[str, tuple[frozenset[str], str]] = {

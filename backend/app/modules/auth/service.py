@@ -16,10 +16,16 @@ before the notice is acknowledged.
 Users and roles: Org Admins change roles and deactivate users; both end the
 user's access at once (FR-AUTH-09). An Org Admin cannot remove their own Org
 Admin role or deactivate themselves, so every organisation keeps one (API-16).
+
+Super Admins (no organisation) sign in, refresh, log out and change their
+password through the same routes. Their rows are reached through SECURITY
+DEFINER functions, and their events are audited with no organisation, through
+the platform database (DB-14).
 """
 
 import ipaddress
 import uuid
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cache
@@ -32,9 +38,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor, AuditOutcome
-from app.core.auth import PRIVACY_NOTICE_VERSION, Principal, evict_principal, load_user_state
+from app.core.auth import (
+    PRIVACY_NOTICE_VERSION,
+    PlatformPrincipal,
+    Principal,
+    evict_principal,
+    load_platform_admin_state,
+    load_user_state,
+)
 from app.core.config import Settings
-from app.core.db import Database
+from app.core.db import Database, PlatformDatabase
 from app.core.email import EmailTemplate, RenderedEmail
 from app.core.errors import Conflict, FieldError, NotFound, Unauthenticated, ValidationError
 from app.core.permissions import (
@@ -90,6 +103,7 @@ _log = structlog.get_logger("auth")
 @dataclass(frozen=True, slots=True)
 class AuthDeps:
     db: Database
+    platform_db: PlatformDatabase
     redis: Redis
     settings: Settings
     queue: Queue
@@ -117,28 +131,45 @@ class IssuedSession:
 
 
 def _access_token(
-    deps: AuthDeps, context: TenantContext, user_id: uuid.UUID, token_version: int, now: datetime
+    deps: AuthDeps,
+    organisation_id: uuid.UUID | None,
+    user_id: uuid.UUID,
+    token_version: int,
+    now: datetime,
 ) -> str:
     return issue_access_token(
         secret=deps.settings.jwt_secret.get_secret_value(),
         user_id=user_id,
-        organisation_id=context.organisation_id,
+        organisation_id=organisation_id,
         token_version=token_version,
         ttl=deps.settings.access_token_ttl,
         now=now,
     )
 
 
+SUPER_ADMIN_ROLES = (Role.SUPER_ADMIN.value,)
+
+
+def _audit_transaction(
+    deps: AuthDeps, organisation_id: uuid.UUID | None
+) -> AbstractAsyncContextManager[AsyncSession]:
+    """A transaction to audit in: the organisation's, or the platform's for a Super
+    Admin, whose events have no organisation (DB-14)."""
+    if organisation_id is None:
+        return deps.platform_db.transaction()
+    return deps.db.transaction(TenantContext(organisation_id))
+
+
 async def _audit_failed_login(
     deps: AuthDeps, user: LoginCandidate | None, locked: bool, client: ClientInfo
 ) -> None:
-    # FR-AUTH-10. An unknown email (or a Super Admin) has no organisation to audit
-    # under, so only a log line is written, without the email.
-    if user is None or user.organisation_id is None:
+    # FR-AUTH-10. An unknown email has no organisation to audit under, so only a log
+    # line is written, without the email.
+    if user is None:
         _log.info("login_failed", lockout_started=locked)
         return
     actions = ["auth.login", "auth.login.lockout"] if locked else ["auth.login"]
-    async with deps.db.transaction(TenantContext(user.organisation_id)) as session:
+    async with _audit_transaction(deps, user.organisation_id) as session:
         for action in actions:
             await audit.record(
                 session,
@@ -173,8 +204,7 @@ async def login(
         raise Unauthenticated
 
     if user.organisation_id is None:
-        # Super Admin sign-in arrives with the platform module.
-        raise Unauthenticated
+        return await _platform_admin_login(deps, user, email=email, client=client, now=now)
     context = TenantContext(user.organisation_id, user.id)
     state = await load_user_state(deps.db, context)
     if state is None or state.status != "active" or state.organisation_status != "active":
@@ -201,19 +231,56 @@ async def login(
             user_agent=client.user_agent,
         )
     return IssuedSession(
-        access_token=_access_token(deps, context, user.id, state.token_version, now),
+        access_token=_access_token(deps, user.organisation_id, user.id, state.token_version, now),
         expires_in=int(deps.settings.access_token_ttl.total_seconds()),
         refresh_token=refresh_token,
     )
 
 
-async def _end_reused_family(
-    deps: AuthDeps, token: StoredRefreshToken, context: TenantContext, client: ClientInfo
-) -> None:
+async def _platform_admin_login(
+    deps: AuthDeps, user: LoginCandidate, *, email: str, client: ClientInfo, now: datetime
+) -> IssuedSession:
+    """Start a Super Admin session: no organisation in the token (ARCHITECTURE §7.1)."""
+    admin = await load_platform_admin_state(deps.db, user.id)
+    if admin is None or admin.status != "active":
+        raise Unauthenticated
+    await ratelimit.clear_login_failures(deps.redis, email)
+
+    refresh_token = new_opaque_token()
+    async with deps.db.pre_tenant_transaction() as session:
+        await repository.issue_refresh_token(
+            session,
+            user_id=user.id,
+            token_hash=hash_opaque_token(refresh_token),
+            expires_at=now + deps.settings.refresh_token_ttl,
+            user_agent=client.user_agent,
+        )
+    async with deps.platform_db.transaction() as session:
+        await audit.record(
+            session,
+            actor=AuditActor(user_id=user.id, roles=SUPER_ADMIN_ROLES),
+            action="auth.login",
+            entity_type="user",
+            entity_id=user.id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
+    return IssuedSession(
+        access_token=_access_token(deps, None, user.id, admin.token_version, now),
+        expires_in=int(deps.settings.access_token_ttl.total_seconds()),
+        refresh_token=refresh_token,
+    )
+
+
+async def _end_reused_family(deps: AuthDeps, token: StoredRefreshToken, client: ClientInfo) -> None:
     # ARCHITECTURE §7.1: presenting a rotated token suggests theft, so the whole
     # login (every token in the family) ends.
-    async with deps.db.transaction(context) as session:
-        await repository.revoke_refresh_family(session, token.family_id)
+    if token.organisation_id is None:
+        async with deps.db.pre_tenant_transaction() as session:
+            await repository.revoke_refresh_family(session, token.family_id)
+    async with _audit_transaction(deps, token.organisation_id) as session:
+        if token.organisation_id is not None:
+            await repository.revoke_refresh_family(session, token.family_id)
         await audit.record(
             session,
             actor=AuditActor(user_id=None),
@@ -226,28 +293,46 @@ async def _end_reused_family(
         )
 
 
+async def _active_token_version(deps: AuthDeps, token: StoredRefreshToken) -> int | None:
+    """The token version of the session's user, or None if they may not continue."""
+    if token.organisation_id is None:
+        admin = await load_platform_admin_state(deps.db, token.user_id)
+        return admin.token_version if admin is not None and admin.status == "active" else None
+    state = await load_user_state(deps.db, TenantContext(token.organisation_id, token.user_id))
+    if state is None or state.status != "active" or state.organisation_status != "active":
+        return None
+    return state.token_version
+
+
+def _session_transaction(
+    deps: AuthDeps, token: StoredRefreshToken
+) -> AbstractAsyncContextManager[AsyncSession]:
+    if token.organisation_id is None:
+        return deps.db.pre_tenant_transaction()
+    return deps.db.transaction(TenantContext(token.organisation_id, token.user_id))
+
+
 async def refresh(
     deps: AuthDeps, *, refresh_token: str, client: ClientInfo, now: datetime
 ) -> IssuedSession:
     """Rotate a refresh token and issue a new access token (FR-AUTH-02)."""
     async with deps.db.pre_tenant_transaction() as session:
         token = await repository.refresh_token_by_hash(session, hash_opaque_token(refresh_token))
-    if token is None or token.organisation_id is None:
+    if token is None:
         raise Unauthenticated
     await ratelimit.hit(deps.redis, ratelimit.REFRESH_PER_USER, str(token.user_id))
-    context = TenantContext(token.organisation_id, token.user_id)
 
     if token.revoked_at is not None:
-        await _end_reused_family(deps, token, context, client)
+        await _end_reused_family(deps, token, client)
         raise Unauthenticated
     if token.expires_at <= now:
         raise Unauthenticated
-    state = await load_user_state(deps.db, context)
-    if state is None or state.status != "active" or state.organisation_status != "active":
+    token_version = await _active_token_version(deps, token)
+    if token_version is None:
         raise Unauthenticated
 
     new_token = new_opaque_token()
-    async with deps.db.transaction(context) as session:
+    async with _session_transaction(deps, token) as session:
         new_id = await repository.rotate_refresh_token(
             session,
             old_id=token.id,
@@ -257,10 +342,10 @@ async def refresh(
         )
     if new_id is None:
         # Another request rotated this token first: treat it as reuse.
-        await _end_reused_family(deps, token, context, client)
+        await _end_reused_family(deps, token, client)
         raise Unauthenticated
     return IssuedSession(
-        access_token=_access_token(deps, context, token.user_id, state.token_version, now),
+        access_token=_access_token(deps, token.organisation_id, token.user_id, token_version, now),
         expires_in=int(deps.settings.access_token_ttl.total_seconds()),
         refresh_token=new_token,
     )
@@ -275,12 +360,11 @@ async def logout(deps: AuthDeps, *, refresh_token: str | None, client: ClientInf
     if token is None:
         return
     if token.organisation_id is None:
-        # A Super Admin session: revoke it, but there is no organisation to audit under.
         async with deps.db.pre_tenant_transaction() as session:
-            await repository.revoke_refresh_family(session, token.family_id)
-        return
-    async with deps.db.transaction(TenantContext(token.organisation_id)) as session:
-        revoked = await repository.revoke_refresh_family(session, token.family_id)
+            revoked = await repository.revoke_refresh_family(session, token.family_id)
+    async with _audit_transaction(deps, token.organisation_id) as session:
+        if token.organisation_id is not None:
+            revoked = await repository.revoke_refresh_family(session, token.family_id)
         if revoked:
             await audit.record(
                 session,
@@ -431,7 +515,7 @@ async def reset_password(
 
 async def change_password(
     deps: AuthDeps,
-    principal: Principal,
+    principal: Principal | PlatformPrincipal,
     *,
     current_password: str,
     new_password: str,
@@ -439,6 +523,15 @@ async def change_password(
 ) -> None:
     """Change the caller's password; every session ends, this one included."""
     _check_new_password(new_password)
+    if isinstance(principal, PlatformPrincipal):
+        await _change_platform_admin_password(
+            deps,
+            principal,
+            current_password=current_password,
+            new_password=new_password,
+            client=client,
+        )
+        return
     context = principal.tenant_context
     actor = AuditActor(user_id=principal.user_id, roles=tuple(sorted(principal.roles)))
     async with deps.db.transaction(context) as session:
@@ -472,6 +565,63 @@ async def change_password(
             user_agent=client.user_agent,
         )
     await evict_principal(deps.redis, context)
+
+
+SAME_PASSWORD = FieldError(
+    "new_password", "same_as_current", "Choose a password different from the current one."
+)
+
+
+async def _change_platform_admin_password(
+    deps: AuthDeps,
+    principal: PlatformPrincipal,
+    *,
+    current_password: str,
+    new_password: str,
+    client: ClientInfo,
+) -> None:
+    """A Super Admin's change, which also ends the forced change of the bootstrap
+    password, so the new password must differ from it (DB-14)."""
+    admin = await load_platform_admin_state(deps.db, principal.user_id)
+    if admin is None:
+        raise Unauthenticated
+    async with deps.db.pre_tenant_transaction() as session:
+        candidate = await repository.user_by_email(session, admin.email)
+    stored = candidate.password_hash if candidate is not None else None
+    actor = AuditActor(user_id=principal.user_id, roles=SUPER_ADMIN_ROLES)
+    if stored is None or not verify_password(stored, current_password):
+        async with deps.platform_db.transaction() as session:
+            await audit.record(
+                session,
+                actor=actor,
+                action="auth.password.change",
+                entity_type="user",
+                entity_id=principal.user_id,
+                outcome=AuditOutcome.FAILED,
+                ip_address=client.audit_ip,
+                user_agent=client.user_agent,
+            )
+        raise ValidationError(WRONG_PASSWORD)
+    if new_password == current_password:
+        raise ValidationError(SAME_PASSWORD)
+
+    password_hash = hash_password(new_password)
+    async with deps.db.pre_tenant_transaction() as session:
+        if not await repository.set_platform_admin_password(
+            session, principal.user_id, password_hash
+        ):
+            raise Unauthenticated
+        await repository.revoke_user_refresh_tokens(session, principal.user_id)
+    async with deps.platform_db.transaction() as session:
+        await audit.record(
+            session,
+            actor=actor,
+            action="auth.password.change",
+            entity_type="user",
+            entity_id=principal.user_id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
 
 
 # --- Invites --------------------------------------------------------------------------
@@ -671,9 +821,11 @@ def privacy_notice_text() -> str:
     return resources.files("app.core").joinpath("data/privacy_notice.md").read_text("utf-8")
 
 
-async def get_me(deps: AuthDeps, principal: Principal) -> MeResponse:
+async def get_me(deps: AuthDeps, principal: Principal | PlatformPrincipal) -> MeResponse:
     """The caller's account, organisation, roles, effective permissions and privacy
     status (API §5.1). Permissions come from the roles in the database."""
+    if isinstance(principal, PlatformPrincipal):
+        return await _platform_admin_me(deps, principal)
     async with deps.db.transaction(principal.tenant_context) as session:
         row = await repository.me(session, principal.user_id)
         acknowledged = await repository.acknowledged_at(
@@ -695,6 +847,26 @@ async def get_me(deps: AuthDeps, principal: Principal) -> MeResponse:
             acknowledged=acknowledged is not None,
             acknowledged_at=acknowledged,
         ),
+        password_change_required=False,
+    )
+
+
+async def _platform_admin_me(deps: AuthDeps, principal: PlatformPrincipal) -> MeResponse:
+    # A Super Admin has no organisation and no privacy gate (API-17).
+    admin = await load_platform_admin_state(deps.db, principal.user_id)
+    if admin is None:
+        raise Unauthenticated
+    permissions = effective_permissions(principal.roles)
+    return MeResponse(
+        id=principal.user_id,
+        email=admin.email,
+        status=admin.status,
+        organisation=None,
+        roles=sorted(principal.roles),
+        permissions={key: sorted(scopes) for key, scopes in sorted(permissions.items())},
+        employee_id=None,
+        privacy_notice=None,
+        password_change_required=admin.password_change_required,
     )
 
 
