@@ -267,7 +267,7 @@ async def grant_roles(
     organisation_id: uuid.UUID,
     user_id: uuid.UUID,
     roles: list[str],
-    granted_by: uuid.UUID,
+    granted_by: uuid.UUID | None,
 ) -> None:
     await session.execute(
         text("""

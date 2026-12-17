@@ -7,11 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.core.email import EMAIL_PATTERN
 from app.core.permissions import TENANT_ROLES, Role, Scope
 from app.core.security import MAX_PASSWORD_LENGTH
-
-# A light shape check; the invite email itself proves the address works.
-EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class LoginRequest(BaseModel):

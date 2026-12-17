@@ -39,6 +39,9 @@ from app.core.tenancy import TenantContext
 
 # API §9.4 as clarified by API-11: at most 5 attempts, waiting 1, 5, 15 and 60
 # minutes between them.
+# A light shape check for addresses in request bodies; delivery proves the address.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
 MAX_ATTEMPTS = 5
 RETRY_DELAYS = tuple(timedelta(minutes=m) for m in (1, 5, 15, 60))
 # A claimed row is leased: if the worker stops mid-send, the row is due again after

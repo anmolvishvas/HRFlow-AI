@@ -90,10 +90,12 @@ def test_platform_role_grants_match_the_registry(owner_engine: Engine) -> None:
     with owner_engine.connect() as connection:
         rows = connection.execute(
             text("""
-                SELECT table_name, array_agg(privilege_type::text)
+                SELECT CASE table_schema WHEN 'public' THEN table_name
+                            ELSE table_schema || '.' || table_name END,
+                       array_agg(privilege_type::text)
                 FROM information_schema.role_table_grants
-                WHERE grantee = 'hrflow_platform' AND table_schema = 'public'
-                GROUP BY table_name
+                WHERE grantee = 'hrflow_platform'
+                GROUP BY table_schema, table_name
             """)
         ).all()
     assert {row[0]: frozenset(row[1]) for row in rows} == PLATFORM_GRANTS

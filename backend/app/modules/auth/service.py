@@ -656,7 +656,7 @@ async def _send_invite(
     context: TenantContext,
     *,
     user_id: uuid.UUID,
-    invited_by: uuid.UUID,
+    invited_by: uuid.UUID | None,
     now: datetime,
 ) -> None:
     """Issue a fresh invite token (older ones stop working) and queue its email."""
@@ -695,34 +695,77 @@ async def invite_user(
 ) -> InvitedUser:
     """Create an invited user with `roles` and email them a link (FR-AUTH-04, FR-AUTH-06)."""
     require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
-    context = principal.tenant_context
-    roles = sorted(role.value for role in body.roles)
+    user_id = await _create_invite(
+        deps,
+        principal.tenant_context,
+        address=body.email,
+        roles=sorted(role.value for role in body.roles),
+        invited_by=principal.user_id,
+        actor=_actor(principal),
+        now=now,
+    )
+    return InvitedUser(id=user_id, email=body.email, status="invited", roles=body.roles)
+
+
+async def invite_first_org_admin(
+    deps: AuthDeps, organisation_id: uuid.UUID, address: str, *, now: datetime
+) -> uuid.UUID:
+    """Invite a new organisation's first Org Admin (FR-AUTH-11, journey J1).
+
+    Called by the platform module when a Super Admin creates a tenant. The Super
+    Admin is not a user of the organisation, so the invite records no inviter and
+    the audit entry no actor user, only the Super Admin role. Raises `Conflict` if
+    the address already has an account.
+    """
+    return await _create_invite(
+        deps,
+        TenantContext(organisation_id),
+        address=address,
+        roles=[Role.ORG_ADMIN.value],
+        invited_by=None,
+        actor=AuditActor(user_id=None, roles=SUPER_ADMIN_ROLES),
+        now=now,
+    )
+
+
+async def email_available(deps: AuthDeps, address: str) -> bool:
+    """Whether `address` has no account in any organisation (emails are global, DB-01)."""
+    async with deps.db.pre_tenant_transaction() as session:
+        return await repository.user_by_email(session, address) is None
+
+
+async def _create_invite(
+    deps: AuthDeps,
+    context: TenantContext,
+    *,
+    address: str,
+    roles: list[str],
+    invited_by: uuid.UUID | None,
+    actor: AuditActor,
+    now: datetime,
+) -> uuid.UUID:
     async with deps.db.transaction(context) as session:
-        user_id = await repository.insert_invited_user(
-            session, principal.organisation_id, body.email
-        )
+        user_id = await repository.insert_invited_user(session, context.organisation_id, address)
         if user_id is None:
             raise Conflict(EMAIL_TAKEN)
         await repository.grant_roles(
             session,
-            organisation_id=principal.organisation_id,
+            organisation_id=context.organisation_id,
             user_id=user_id,
             roles=roles,
-            granted_by=principal.user_id,
+            granted_by=invited_by,
         )
-        await _send_invite(
-            deps, session, context, user_id=user_id, invited_by=principal.user_id, now=now
-        )
+        await _send_invite(deps, session, context, user_id=user_id, invited_by=invited_by, now=now)
         await audit.record(
             session,
-            actor=_actor(principal),
+            actor=actor,
             action="auth.user.invite",
             entity_type="user",
             entity_id=user_id,
             changes={"roles": roles},
         )
     await email.nudge_sender(deps.queue)
-    return InvitedUser(id=user_id, email=body.email, status="invited", roles=body.roles)
+    return user_id
 
 
 async def resend_invite(

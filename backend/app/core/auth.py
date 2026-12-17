@@ -32,7 +32,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 
 from app.core.db import Database
-from app.core.errors import NotFound, PrivacyAckRequired, Unauthenticated
+from app.core.errors import NotFound, PasswordChangeRequired, PrivacyAckRequired, Unauthenticated
 from app.core.permissions import Role
 from app.core.ratelimit import DEFAULT_PER_USER, hit
 from app.core.security import decode_access_token
@@ -171,6 +171,19 @@ async def evict_principal(redis: Redis, context: TenantContext) -> None:
         _log.warning("principal_cache_unavailable")
 
 
+async def evict_organisation_principals(redis: Redis, organisation_id: uuid.UUID) -> None:
+    """Drop every cached state of one organisation, so a suspension applies at once.
+
+    If Redis is unavailable the entries still expire within 60 s (FR-AUTH-09).
+    """
+    try:
+        keys = [key async for key in redis.scan_iter(match=f"auth:principal:{organisation_id}:*")]
+        if keys:
+            await redis.delete(*keys)
+    except RedisError:
+        _log.warning("principal_cache_unavailable")
+
+
 async def load_user_state(db: Database, context: TenantContext) -> UserState | None:
     """The user's status, token version and roles, and the organisation's status.
 
@@ -260,6 +273,18 @@ async def current_user(
     return account
 
 
+async def platform_admin(
+    account: Annotated[Principal | PlatformPrincipal, Depends(signed_in_account)],
+) -> PlatformPrincipal:
+    """A Super Admin. Tenant users get 404 here (API §3.2); a Super Admin who has not yet
+    replaced the bootstrap password gets 403 `password-change-required` (DB-14)."""
+    if isinstance(account, Principal):
+        raise NotFound
+    if account.password_change_required:
+        raise PasswordChangeRequired
+    return account
+
+
 async def acknowledged_user(principal: Annotated[Principal, Depends(current_user)]) -> Principal:
     """`current_user`, but 403 `privacy-ack-required` until the notice is acknowledged."""
     if not principal.privacy_acknowledged:
@@ -273,3 +298,5 @@ CurrentUser = Annotated[Principal, Depends(acknowledged_user)]
 SignedInUser = Annotated[Principal, Depends(current_user)]
 # Only for the routes that serve Super Admins too: /me and /auth/password/change.
 SignedInAccount = Annotated[Principal | PlatformPrincipal, Depends(signed_in_account)]
+# Every /platform/* route.
+PlatformAdmin = Annotated[PlatformPrincipal, Depends(platform_admin)]

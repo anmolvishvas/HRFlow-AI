@@ -85,6 +85,12 @@ class PrivacyAckRequired(AppError):
     status, type, title = 403, "privacy-ack-required", "Privacy notice not acknowledged"
 
 
+class PasswordChangeRequired(AppError):
+    """The bootstrap Super Admin has not yet replaced the temporary password (DB-14)."""
+
+    status, type, title = 403, "password-change-required", "Password change required"
+
+
 class Conflict(AppError):
     status, type, title = 409, "conflict", "Conflict"
 
