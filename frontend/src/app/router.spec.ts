@@ -3,27 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { bindSession } from '@/api/client'
+import { ME, TOKEN, json } from '@/features/auth/fakeApi'
 
 import { installSessionGuard, routes } from './router'
-
-const ME = {
-  id: '00000000-0000-4000-8000-000000000001',
-  email: 'asha.rao@example.test',
-  status: 'active',
-  organisation: { id: '00000000-0000-4000-8000-0000000000aa', name: 'Northwind Labs' },
-  roles: ['employee'],
-  permissions: {},
-  employee_id: null,
-  privacy_notice: null,
-  password_change_required: false,
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  })
-}
 
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>()
 
@@ -54,22 +36,14 @@ describe('session guard', () => {
   })
 
   it('lets a restored session into the app', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', token_type: 'bearer', expires_in: 900 }),
-      )
-      .mockResolvedValueOnce(json(200, ME))
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
     const router = guardedRouter()
     await router.push('/')
     expect(router.currentRoute.value.name).toBe('home')
   })
 
   it('sends a signed-in user away from the sign-in page', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', token_type: 'bearer', expires_in: 900 }),
-      )
-      .mockResolvedValueOnce(json(200, ME))
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
     const router = guardedRouter()
     await router.push('/login')
     expect(router.currentRoute.value.name).toBe('home')

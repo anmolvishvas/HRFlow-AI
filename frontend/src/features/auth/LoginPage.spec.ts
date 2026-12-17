@@ -5,35 +5,8 @@ import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 
 import { bindSession } from '@/api/client'
 
+import { ME, TOKEN, json, problem } from './fakeApi'
 import LoginPage from './LoginPage.vue'
-
-const ME = {
-  id: '00000000-0000-4000-8000-000000000001',
-  email: 'asha.rao@example.test',
-  status: 'active',
-  organisation: { id: '00000000-0000-4000-8000-0000000000aa', name: 'Northwind Labs' },
-  roles: ['employee'],
-  permissions: {},
-  employee_id: null,
-  privacy_notice: null,
-  password_change_required: false,
-}
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/problem+json' },
-  })
-}
-
-function problem(status: number, type: string): Response {
-  return json(status, {
-    type: `https://hrflow.app/problems/${type}`,
-    title: type,
-    status,
-    request_id: 'req-42',
-  })
-}
 
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>()
 let router: Router
@@ -43,6 +16,7 @@ async function mountAt(path: string) {
     history: createMemoryHistory(),
     routes: [
       { path: '/login', name: 'login', component: LoginPage },
+      { path: '/forgot-password', name: 'forgot-password', component: { template: '<p />' } },
       { path: '/', component: { template: '<p>home</p>' } },
       { path: '/users', component: { template: '<p>users</p>' } },
     ],
@@ -107,22 +81,14 @@ describe('LoginPage', () => {
   })
 
   it('returns to the requested page after sign-in', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', token_type: 'bearer', expires_in: 900 }),
-      )
-      .mockResolvedValueOnce(json(200, ME))
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
     const wrapper = await mountAt('/login?redirect=/users')
     await fillAndSubmit(wrapper)
     expect(router.currentRoute.value.path).toBe('/users')
   })
 
   it('ignores a redirect to another site', async () => {
-    fetchMock
-      .mockResolvedValueOnce(
-        json(200, { access_token: 'tok', token_type: 'bearer', expires_in: 900 }),
-      )
-      .mockResolvedValueOnce(json(200, ME))
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
     const wrapper = await mountAt('/login?redirect=//evil.example')
     await fillAndSubmit(wrapper)
     expect(router.currentRoute.value.path).toBe('/')
