@@ -12,6 +12,8 @@ export default mergeConfig(
       include: ['src/**/*.spec.ts'],
       exclude: [...configDefaults.exclude],
       root: fileURLToPath(new URL('./', import.meta.url)),
+      // Node's fetch needs absolute URLs; jsdom serves the page at localhost:3000.
+      env: { VITE_API_BASE_URL: 'http://localhost:3000/api/v1' },
     },
   }),
 )

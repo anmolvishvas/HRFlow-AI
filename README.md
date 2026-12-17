@@ -81,6 +81,16 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 | `make test` | pytest (against real Postgres and Redis, in the `hrflow_test` database) and Vitest |
 | `make check` | Everything CI runs: lint, type, test |
 
+After changing an endpoint or schema, refresh the frontend's API types (CI fails if they are stale):
+
+```bash
+cd backend && uv run --env-file ../.env python -m app.openapi ../frontend/openapi.json
+```
+
+```bash
+cd frontend && pnpm api:generate
+```
+
 ### Environment variables
 
 All variables are listed in [`.env.example`](.env.example) (names and local placeholders only; never commit `.env`). The backend refuses to start if a required variable is missing or malformed.
