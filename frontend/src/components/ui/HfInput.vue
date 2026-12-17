@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
- * Text input with its label (DESIGN §6.2, §6.3, §12): the label is always visible,
- * and an error is shown under the field and linked with `aria-describedby`.
+ * Text input with its label (DESIGN §6.2, §6.3, §12): the label is always visible;
+ * helper text and an error sit under the field, linked with `aria-describedby`.
  */
 import { computed, useId } from 'vue'
 
@@ -11,16 +11,26 @@ const props = withDefaults(
     type?: 'text' | 'email' | 'password'
     autocomplete?: string
     required?: boolean
+    hint?: string | null
     error?: string | null
   }>(),
-  { type: 'text', autocomplete: 'off', required: false, error: null },
+  { type: 'text', autocomplete: 'off', required: false, hint: null, error: null },
 )
 
-const model = defineModel<string>({ required: true })
+defineEmits<{ blur: [] }>()
+
+// Undefined reads as empty: VeeValidate types a field's value as possibly undefined.
+const model = defineModel<string | undefined>({ required: true })
 
 const id = useId()
 const errorId = `${id}-error`
+const hintId = `${id}-hint`
 const invalid = computed(() => Boolean(props.error))
+const describedBy = computed(
+  () =>
+    [props.hint ? hintId : null, invalid.value ? errorId : null].filter(Boolean).join(' ') ||
+    undefined,
+)
 </script>
 
 <template>
@@ -34,12 +44,14 @@ const invalid = computed(() => Boolean(props.error))
       :required="required"
       :aria-required="required || undefined"
       :aria-invalid="invalid || undefined"
-      :aria-describedby="invalid ? errorId : undefined"
+      :aria-describedby="describedBy"
       :class="[
         'h-10 rounded-sm border bg-surface px-3 text-body text-primary',
         invalid ? 'border-danger' : 'border-input',
       ]"
+      @blur="$emit('blur')"
     />
+    <p v-if="hint" :id="hintId" class="text-caption text-secondary">{{ hint }}</p>
     <p v-if="invalid" :id="errorId" class="text-caption text-danger">{{ error }}</p>
   </div>
 </template>

@@ -26,4 +26,26 @@ describe('HfInput', () => {
     await wrapper.get('input').setValue('asha.rao@example.test')
     expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['asha.rao@example.test'])
   })
+
+  it('describes the input with its hint and its error', () => {
+    const wrapper = mount(HfInput, {
+      props: {
+        label: 'Password',
+        modelValue: '',
+        hint: 'At least 10 characters.',
+        error: 'Too short.',
+      },
+    })
+    const ids = (wrapper.get('input').attributes('aria-describedby') ?? '').split(' ')
+    expect(ids.map((id) => wrapper.get(`#${id}`).text())).toEqual([
+      'At least 10 characters.',
+      'Too short.',
+    ])
+  })
+
+  it('reports blur, so forms can validate on leaving a field', async () => {
+    const wrapper = mount(HfInput, { props: { label: 'Email', modelValue: undefined } })
+    await wrapper.get('input').trigger('blur')
+    expect(wrapper.emitted('blur')).toHaveLength(1)
+  })
 })
