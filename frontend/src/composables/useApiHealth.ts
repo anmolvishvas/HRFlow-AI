@@ -1,7 +1,7 @@
 /** Reads the backend liveness and readiness endpoints (API §13) for the foundation status card. */
 import { ref, type Ref } from 'vue'
 
-import { apiGet } from '@/api/client'
+import { api } from '@/api/client'
 
 export type CheckState = 'checking' | 'ok' | 'unavailable'
 
@@ -13,11 +13,14 @@ export function useApiHealth(): {
   const live = ref<CheckState>('checking')
   const ready = ref<CheckState>('checking')
 
-  async function check(path: string, target: Ref<CheckState>): Promise<void> {
+  async function check(
+    path: '/health/live' | '/health/ready',
+    target: Ref<CheckState>,
+  ): Promise<void> {
     target.value = 'checking'
     try {
-      await apiGet<{ status: string }>(path)
-      target.value = 'ok'
+      const { response } = await api.GET(path)
+      target.value = response.ok ? 'ok' : 'unavailable'
     } catch {
       target.value = 'unavailable'
     }
