@@ -3,10 +3,12 @@
  * AuthLayout. Permission guards per route (`meta.permission`, ARCHITECTURE §2.2)
  * arrive with the navigation.
  */
+import { watch } from 'vue'
 import {
   createRouter,
   createWebHistory,
   type RouteRecordSingleView,
+  type RouteMeta,
   type RouteRecordRaw,
   type Router,
 } from 'vue-router'
@@ -22,21 +24,22 @@ declare module 'vue-router' {
     requiresAuth?: boolean
     /** Sign-in pages: a signed-in user is sent on to the app. */
     guestOnly?: boolean
+    /** AuthLayout pages with long text, such as the privacy notice. */
+    wide?: boolean
   }
 }
 
-/** A sign-in page in AuthLayout. Each has its own record, so none of them matches `/`. */
+/**
+ * A page in AuthLayout: by default a sign-in page. Each has its own record, so
+ * none of them matches `/`.
+ */
 function authPage(
   path: string,
   name: string,
   page: RouteRecordSingleView['component'],
+  meta: RouteMeta = { guestOnly: true },
 ): RouteRecordRaw {
-  return {
-    path,
-    component: AuthLayout,
-    meta: { guestOnly: true },
-    children: [{ path: '', name, component: page }],
-  }
+  return { path, component: AuthLayout, meta, children: [{ path: '', name, component: page }] }
 }
 
 export const routes: RouteRecordRaw[] = [
@@ -53,6 +56,19 @@ export const routes: RouteRecordRaw[] = [
     () => import('@/features/auth/ResetPasswordPage.vue'),
   ),
   authPage('/accept-invite', 'accept-invite', () => import('@/features/auth/AcceptInvitePage.vue')),
+  // Account gates: signed in, but before the app (installSessionGuard).
+  authPage(
+    '/change-password',
+    'change-password',
+    () => import('@/features/auth/ChangePasswordPage.vue'),
+    { requiresAuth: true },
+  ),
+  authPage(
+    '/privacy-notice',
+    'privacy-notice',
+    () => import('@/features/auth/PrivacyNoticePage.vue'),
+    { requiresAuth: true, wide: true },
+  ),
   {
     path: '/',
     component: AppShell,
@@ -78,12 +94,51 @@ export function installSessionGuard(router: Router): void {
     if (to.meta.guestOnly && session.signedIn) {
       return safeRedirect(to.query.redirect)
     }
+    // API-17: nothing opens until a Super Admin replaces the bootstrap password.
+    if (session.mustChangePassword && to.name !== 'change-password') {
+      return { name: 'change-password' }
+    }
+    // FR-CMP-01: the server refuses other routes until the notice is acknowledged
+    // (API §3.2 step 4); changing the password stays possible.
+    const gatePages = ['privacy-notice', 'change-password']
+    if (session.mustAcknowledgeNotice && !gatePages.includes(String(to.name))) {
+      return { name: 'privacy-notice', query: to.fullPath === '/' ? {} : { redirect: to.fullPath } }
+    }
+    // Super Admins have no privacy notice (API-17).
+    if (to.name === 'privacy-notice' && session.signedIn && !session.user?.privacy_notice) {
+      return { name: 'home' }
+    }
     return true
   })
+}
+
+/**
+ * When a session ends while an app page is open, go to sign-in: back to the same
+ * page if it expired, with a confirmation after a password change.
+ */
+export function installSessionEndRedirect(router: Router): void {
+  const session = useSessionStore()
+  watch(
+    () => session.status,
+    (status) => {
+      const route = router.currentRoute.value
+      if (status !== 'signed-out' || !route.meta.requiresAuth) {
+        return
+      }
+      let query = {}
+      if (session.endedBy === 'password-changed') {
+        query = { changed: '1' }
+      } else if (session.endedBy === 'expired' && route.fullPath !== '/') {
+        query = { redirect: route.fullPath }
+      }
+      void router.replace({ name: 'login', query })
+    },
+  )
 }
 
 export function createAppRouter(): Router {
   const router = createRouter({ history: createWebHistory(), routes })
   installSessionGuard(router)
+  installSessionEndRedirect(router)
   return router
 }

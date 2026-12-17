@@ -50,6 +50,9 @@ async function signOut(): Promise<void> {
           Couldn't sign out. Check your connection and try again.
         </p>
         <span v-if="session.user" class="text-body text-secondary">{{ session.user.email }}</span>
+        <RouterLink :to="{ name: 'change-password' }" class="text-body-strong text-brand underline">
+          Change password
+        </RouterLink>
         <HfButton size="compact" :loading="signingOut" @click="signOut">Sign out</HfButton>
       </header>
       <main class="mx-auto w-full max-w-[1376px] flex-1 p-8">

@@ -40,3 +40,20 @@ export function problem(
     { status, headers: { 'Content-Type': 'application/problem+json' } },
   )
 }
+
+/** A signed-in tenant user who has not acknowledged the current privacy notice. */
+export const ME_NOTICE_PENDING = {
+  ...ME,
+  privacy_notice: { notice_version: '2026-12-v1', acknowledged: false, acknowledged_at: null },
+}
+
+/** A Super Admin still on the bootstrap password (API-17). */
+export const SUPER_ADMIN_FIRST_LOGIN = {
+  ...ME,
+  id: '00000000-0000-4000-8000-000000000099',
+  email: 'platform.operator@example.test',
+  organisation: null,
+  roles: ['super_admin'],
+  privacy_notice: null,
+  password_change_required: true,
+}

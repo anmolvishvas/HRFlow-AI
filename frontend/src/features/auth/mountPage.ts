@@ -15,9 +15,13 @@ export async function mountPage(
     history: createMemoryHistory(),
     routes: [
       { path: `/${name}`, name, component: page },
-      ...['login', 'forgot-password']
+      ...['login', 'forgot-password', 'home']
         .filter((other) => other !== name)
-        .map((other) => ({ path: `/${other}`, name: other, component: STUB })),
+        .map((other) => ({
+          path: other === 'home' ? '/' : `/${other}`,
+          name: other,
+          component: STUB,
+        })),
     ],
   })
   await router.push(url)
