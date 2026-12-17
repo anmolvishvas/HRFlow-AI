@@ -42,6 +42,7 @@ HANDLERS: Mapping[str, JobHandler] = {}
 
 # template -> renderer. Modules add their email templates here as they arrive.
 EMAIL_RENDERERS: Mapping[EmailTemplate, Renderer] = {
+    EmailTemplate.INVITE: auth_service.render_invite,
     EmailTemplate.PASSWORD_RESET: auth_service.render_password_reset,
 }
 

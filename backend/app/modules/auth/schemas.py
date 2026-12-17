@@ -1,10 +1,15 @@
 """Request and response bodies for the auth endpoints (API §5.1)."""
 
+import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
+from app.core.permissions import TENANT_ROLES, Role
 from app.core.security import MAX_PASSWORD_LENGTH
+
+# A light shape check; the invite email itself proves the address works.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
 
 
 class LoginRequest(BaseModel):
@@ -36,6 +41,47 @@ class PasswordResetEmail(BaseModel):
 
     reset_url: str = Field(min_length=1, max_length=500)
     expires_in_minutes: int = Field(ge=1)
+
+
+class InviteUserRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=EMAIL_PATTERN)
+    roles: list[Role] = Field(min_length=1, max_length=len(TENANT_ROLES))
+
+    @field_validator("roles")
+    @classmethod
+    def _tenant_roles_once_each(cls, roles: list[Role]) -> list[Role]:
+        if not set(roles) <= TENANT_ROLES:
+            raise ValueError("Only organisation roles can be granted.")
+        if len(set(roles)) != len(roles):
+            raise ValueError("List each role once.")
+        return roles
+
+
+class InvitedUser(BaseModel):
+    id: uuid.UUID
+    email: str
+    status: str
+    roles: list[Role]
+
+
+class InviteDetails(BaseModel):
+    """What the accept-invite page shows before the user sets a password."""
+
+    email: str
+    organisation_name: str
+
+
+class AcceptInviteRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=PASSWORD_INPUT_MAX)
+
+
+class InviteEmail(BaseModel):
+    """`email_outbox.template_params` for the `invite` template (API §9.4)."""
+
+    organisation_name: str = Field(min_length=1, max_length=200)
+    invite_url: str = Field(min_length=1, max_length=500)
+    expires_in_hours: int = Field(ge=1)
 
 
 class TokenResponse(BaseModel):

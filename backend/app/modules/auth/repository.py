@@ -220,3 +220,86 @@ async def set_password(session: AsyncSession, user_id: uuid.UUID, password_hash:
         )
     ).one_or_none()
     return row is not None
+
+
+@dataclass(frozen=True, slots=True)
+class InviteTarget:
+    email: str
+    status: str
+    organisation_name: str
+    organisation_status: str
+
+
+async def insert_invited_user(
+    session: AsyncSession, organisation_id: uuid.UUID, email: str
+) -> uuid.UUID | None:
+    """Add an `invited` user; None if the email is already taken (emails are global, DB-01)."""
+    user_id: uuid.UUID | None = (
+        await session.execute(
+            text("""
+                INSERT INTO users (organisation_id, email, status)
+                VALUES (:organisation_id, :email, 'invited')
+                ON CONFLICT (email) DO NOTHING
+                RETURNING id
+            """),
+            {"organisation_id": organisation_id, "email": email},
+        )
+    ).scalar_one_or_none()
+    return user_id
+
+
+async def grant_roles(
+    session: AsyncSession,
+    *,
+    organisation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    roles: list[str],
+    granted_by: uuid.UUID,
+) -> None:
+    await session.execute(
+        text("""
+            INSERT INTO user_roles (organisation_id, user_id, role, granted_by)
+            SELECT :organisation_id, :user_id, role, :granted_by
+            FROM unnest(CAST(:roles AS text[])) AS role
+        """),
+        {
+            "organisation_id": organisation_id,
+            "user_id": user_id,
+            "roles": roles,
+            "granted_by": granted_by,
+        },
+    )
+
+
+async def invite_target(session: AsyncSession, user_id: uuid.UUID) -> InviteTarget | None:
+    row = (
+        await session.execute(
+            text("""
+                SELECT u.email, u.status, o.name AS organisation_name,
+                       o.status AS organisation_status
+                FROM users u JOIN organisations o ON o.id = u.organisation_id
+                WHERE u.id = :id
+            """),
+            {"id": user_id},
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    return InviteTarget(row.email, row.status, row.organisation_name, row.organisation_status)
+
+
+async def activate_invited_user(
+    session: AsyncSession, user_id: uuid.UUID, password_hash: str
+) -> bool:
+    """Set the first password and activate; False unless the user is still `invited`."""
+    row = (
+        await session.execute(
+            text("""
+                UPDATE users SET password_hash = :hash, status = 'active'
+                WHERE id = :id AND status = 'invited'
+                RETURNING id
+            """),
+            {"hash": password_hash, "id": user_id},
+        )
+    ).one_or_none()
+    return row is not None

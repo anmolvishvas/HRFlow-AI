@@ -6,6 +6,9 @@ was wrong, a token was reused or an account is inactive.
 
 Password recovery: a forgot request gets the same answer whether or not the
 email has an account (FR-AUTH-05). Reset and change end every session.
+
+Invites: an Org Admin invites a user, who sets their first password from a
+single-use, expiring link (FR-AUTH-04).
 """
 
 import ipaddress
@@ -16,6 +19,7 @@ from datetime import datetime
 import structlog
 from redis.asyncio import Redis
 from saq import Queue
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor, AuditOutcome
@@ -23,7 +27,8 @@ from app.core.auth import Principal, evict_principal, load_user_state
 from app.core.config import Settings
 from app.core.db import Database
 from app.core.email import EmailTemplate, RenderedEmail
-from app.core.errors import FieldError, Unauthenticated, ValidationError
+from app.core.errors import Conflict, FieldError, NotFound, Unauthenticated, ValidationError
+from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE, Scope, require
 from app.core.security import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -38,8 +43,14 @@ from app.core.security import (
 )
 from app.core.tenancy import TenantContext
 from app.modules.auth import repository
-from app.modules.auth.repository import LoginCandidate, StoredRefreshToken
-from app.modules.auth.schemas import PasswordResetEmail
+from app.modules.auth.repository import InviteTarget, LoginCandidate, StoredRefreshToken
+from app.modules.auth.schemas import (
+    InviteDetails,
+    InvitedUser,
+    InviteEmail,
+    InviteUserRequest,
+    PasswordResetEmail,
+)
 
 _log = structlog.get_logger("auth")
 
@@ -265,16 +276,20 @@ INVALID_LINK = FieldError(
 WRONG_PASSWORD = FieldError("current_password", "incorrect", "Your current password is incorrect.")
 
 
-def _check_new_password(password: str) -> None:
+def _check_new_password(password: str, field: str = "new_password") -> None:
     issue = password_issue(password)
     if issue is not None:
-        raise ValidationError(FieldError("new_password", issue.value, _POLICY_MESSAGES[issue]))
+        raise ValidationError(FieldError(field, issue.value, _POLICY_MESSAGES[issue]))
+
+
+def _link(settings: Settings, page: str, token: str) -> str:
+    # API-13: the token travels in the fragment, which browsers never send to a
+    # server, so it stays out of proxy logs and Referer headers.
+    return f"{str(settings.app_base_url).rstrip('/')}/{page}#token={token}"
 
 
 def reset_url(settings: Settings, token: str) -> str:
-    # API-13: the token travels in the fragment, which browsers never send to a
-    # server, so it stays out of proxy logs and Referer headers.
-    return f"{str(settings.app_base_url).rstrip('/')}/reset-password#token={token}"
+    return _link(settings, "reset-password", token)
 
 
 def render_password_reset(params: dict[str, object]) -> RenderedEmail:
@@ -425,3 +440,189 @@ async def change_password(
             user_agent=client.user_agent,
         )
     await evict_principal(deps.redis, context)
+
+
+# --- Invites --------------------------------------------------------------------------
+
+INVITE_PURPOSE = "invite"
+EMAIL_TAKEN = "This email address cannot be invited."
+NOT_INVITED = "This user has already accepted their invite."
+
+
+def invite_url(settings: Settings, token: str) -> str:
+    return _link(settings, "accept-invite", token)
+
+
+def render_invite(params: dict[str, object]) -> RenderedEmail:
+    """The `invite` email (FR-AUTH-04). Raises ValueError for bad params."""
+    data = InviteEmail.model_validate(params)
+    return RenderedEmail(
+        subject=f"You're invited to {data.organisation_name} on HRFlow AI",
+        text=(
+            f"You have been invited to join {data.organisation_name} on HRFlow AI.\n\n"
+            f"Set your password here:\n{data.invite_url}\n\n"
+            f"The link works once and expires in {data.expires_in_hours} hours. "
+            "If it has expired, ask your administrator to send a new one.\n\n"
+            "If you were not expecting this, you can ignore this email."
+        ),
+    )
+
+
+async def _send_invite(
+    deps: AuthDeps,
+    session: AsyncSession,
+    context: TenantContext,
+    *,
+    user_id: uuid.UUID,
+    invited_by: uuid.UUID,
+    now: datetime,
+) -> None:
+    """Issue a fresh invite token (older ones stop working) and queue its email."""
+    target = await repository.invite_target(session, user_id)
+    if target is None:
+        raise NotFound
+    token = new_opaque_token()
+    ttl = deps.settings.invite_token_ttl
+    await repository.issue_user_token(
+        session,
+        user_id=user_id,
+        purpose=INVITE_PURPOSE,
+        token_hash=hash_opaque_token(token),
+        expires_at=now + ttl,
+        created_by=invited_by,
+    )
+    await email.queue_email(
+        session,
+        context,
+        to_email=target.email,
+        template=EmailTemplate.INVITE,
+        params=InviteEmail(
+            organisation_name=target.organisation_name,
+            invite_url=invite_url(deps.settings, token),
+            expires_in_hours=int(ttl.total_seconds() // 3600),
+        ),
+    )
+
+
+def _actor(principal: Principal) -> AuditActor:
+    return AuditActor(user_id=principal.user_id, roles=tuple(sorted(principal.roles)))
+
+
+async def invite_user(
+    deps: AuthDeps, principal: Principal, body: InviteUserRequest, *, now: datetime
+) -> InvitedUser:
+    """Create an invited user with `roles` and email them a link (FR-AUTH-04, FR-AUTH-06)."""
+    require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
+    context = principal.tenant_context
+    roles = sorted(role.value for role in body.roles)
+    async with deps.db.transaction(context) as session:
+        user_id = await repository.insert_invited_user(
+            session, principal.organisation_id, body.email
+        )
+        if user_id is None:
+            raise Conflict(EMAIL_TAKEN)
+        await repository.grant_roles(
+            session,
+            organisation_id=principal.organisation_id,
+            user_id=user_id,
+            roles=roles,
+            granted_by=principal.user_id,
+        )
+        await _send_invite(
+            deps, session, context, user_id=user_id, invited_by=principal.user_id, now=now
+        )
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="auth.user.invite",
+            entity_type="user",
+            entity_id=user_id,
+            changes={"roles": roles},
+        )
+    await email.nudge_sender(deps.queue)
+    return InvitedUser(id=user_id, email=body.email, status="invited", roles=body.roles)
+
+
+async def resend_invite(
+    deps: AuthDeps, principal: Principal, user_id: uuid.UUID, *, now: datetime
+) -> None:
+    """Send a new invite link; the previous one stops working."""
+    require(principal.roles, AUTH_INVITE_RESEND, Scope.ORG)
+    context = principal.tenant_context
+    async with deps.db.transaction(context) as session:
+        # RLS hides other organisations' users, so their IDs are 404 (FR-AUTH-07).
+        target = await repository.invite_target(session, user_id)
+        if target is None:
+            raise NotFound
+        if target.status != "invited":
+            raise Conflict(NOT_INVITED)
+        await _send_invite(
+            deps, session, context, user_id=user_id, invited_by=principal.user_id, now=now
+        )
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="auth.invite.resend",
+            entity_type="user",
+            entity_id=user_id,
+        )
+    await email.nudge_sender(deps.queue)
+
+
+@dataclass(frozen=True, slots=True)
+class _OpenInvite:
+    context: TenantContext
+    user_id: uuid.UUID
+    target: InviteTarget
+
+
+async def _open_invite(deps: AuthDeps, token_hash: bytes) -> _OpenInvite | None:
+    """The invite a link belongs to, if the link works and the invite is still open."""
+    async with deps.db.pre_tenant_transaction() as session:
+        found = await repository.user_token(session, token_hash, INVITE_PURPOSE)
+    if found is None:
+        return None
+    context = TenantContext(found.organisation_id, found.user_id)
+    async with deps.db.transaction(context) as session:
+        target = await repository.invite_target(session, found.user_id)
+    if target is None or target.status != "invited" or target.organisation_status != "active":
+        return None
+    return _OpenInvite(context, found.user_id, target)
+
+
+async def invite_details(deps: AuthDeps, *, token: str, client: ClientInfo) -> InviteDetails:
+    """The email and organisation an invite link is for; 404 if it does not work."""
+    await ratelimit.hit(deps.redis, ratelimit.RECOVERY_PER_IP, client.ip)
+    opened = await _open_invite(deps, hash_opaque_token(token))
+    if opened is None:
+        raise NotFound
+    return InviteDetails(
+        email=opened.target.email, organisation_name=opened.target.organisation_name
+    )
+
+
+async def accept_invite(deps: AuthDeps, *, token: str, password: str, client: ClientInfo) -> None:
+    """Set the first password and activate the user (FR-AUTH-04)."""
+    await ratelimit.hit(deps.redis, ratelimit.RECOVERY_PER_IP, client.ip)
+    _check_new_password(password, field="password")
+    token_hash = hash_opaque_token(token)
+    opened = await _open_invite(deps, token_hash)
+    if opened is None:
+        raise ValidationError(INVALID_LINK)
+    user_id = opened.user_id
+    password_hash = hash_password(password)
+    async with deps.db.transaction(opened.context) as session:
+        # Used and activated in one transaction, as for a reset.
+        if not await repository.consume_user_token(session, token_hash, INVITE_PURPOSE):
+            raise ValidationError(INVALID_LINK)
+        if not await repository.activate_invited_user(session, user_id, password_hash):
+            raise ValidationError(INVALID_LINK)
+        await audit.record(
+            session,
+            actor=AuditActor(user_id=user_id),
+            action="auth.invite.accept",
+            entity_type="user",
+            entity_id=user_id,
+            ip_address=client.audit_ip,
+            user_agent=client.user_agent,
+        )
