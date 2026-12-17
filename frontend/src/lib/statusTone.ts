@@ -20,6 +20,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   waiting: 'warning',
   draft: 'warning',
   on_notice: 'warning',
+  suspended: 'warning',
   exception: 'warning',
   partial: 'warning',
   // Danger

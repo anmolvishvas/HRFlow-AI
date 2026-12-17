@@ -6,6 +6,7 @@ describe('toneForStatus', () => {
   it.each([
     ['approved', 'success'],
     ['pending', 'warning'],
+    ['suspended', 'warning'],
     ['rejected', 'danger'],
     ['ai_draft', 'ai'],
     ['cancelled', 'neutral'],

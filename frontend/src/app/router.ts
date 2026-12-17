@@ -1,7 +1,7 @@
 /**
  * Routes. App pages sit under AppShell and need a session; sign-in pages sit under
- * AuthLayout. Permission guards per route (`meta.permission`, ARCHITECTURE §2.2)
- * arrive with the navigation.
+ * AuthLayout. A route's `meta.permission` hides it from the sidebar and shows
+ * the 403 state to users without it (AppShell); the server re-checks every call.
  */
 import { watch } from 'vue'
 import {
@@ -26,6 +26,8 @@ declare module 'vue-router' {
     guestOnly?: boolean
     /** AuthLayout pages with long text, such as the privacy notice. */
     wide?: boolean
+    /** The permission key (`/me` permissions) the page needs, for display only. */
+    permission?: string
   }
 }
 
@@ -75,6 +77,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: true },
     children: [
       { path: '', name: 'home', component: () => import('@/features/home/HomePage.vue') },
+      {
+        path: 'platform/tenants',
+        name: 'platform-tenants',
+        component: () => import('@/features/platform/TenantsPage.vue'),
+        meta: { permission: 'platform.tenant.manage' },
+      },
       {
         path: ':pathMatch(.*)*',
         name: 'not-found',
