@@ -3,28 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ApiError, bindSession } from '@/api/client'
 
+import { ME, TOKEN, json } from './fakeApi'
 import { useSessionStore } from './session'
-
-const ME = {
-  id: '00000000-0000-4000-8000-000000000001',
-  email: 'asha.rao@example.test',
-  status: 'active',
-  organisation: { id: '00000000-0000-4000-8000-0000000000aa', name: 'Northwind Labs' },
-  roles: ['employee'],
-  permissions: {},
-  employee_id: null,
-  privacy_notice: null,
-  password_change_required: false,
-}
-
-const TOKEN = { access_token: 'tok', token_type: 'bearer', expires_in: 900 }
-
-function json(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  })
-}
 
 const fetchMock = vi.fn<(request: Request) => Promise<Response>>()
 

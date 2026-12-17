@@ -3,10 +3,11 @@
  * Sign in (FR-AUTH-01, DESIGN §13). One generic message for a wrong email or
  * password, so the page never reveals which accounts exist.
  */
-import { nextTick, ref, useTemplateRef } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { ApiError } from '@/api/client'
+import FormAlert from '@/components/patterns/FormAlert.vue'
 import HfButton from '@/components/ui/HfButton.vue'
 import HfInput from '@/components/ui/HfInput.vue'
 
@@ -22,7 +23,8 @@ const password = ref('')
 const fieldErrors = ref<{ email?: string; password?: string }>({})
 const failure = ref<{ message: string; requestId: string | null } | null>(null)
 const submitting = ref(false)
-const summary = useTemplateRef<HTMLElement>('summary')
+// Remounts the alert on every failed attempt, so it takes focus each time.
+const attempt = ref(0)
 
 function describe(error: unknown): { message: string; requestId: string | null } {
   if (error instanceof ApiError && error.status === 401) {
@@ -40,10 +42,9 @@ function describe(error: unknown): { message: string; requestId: string | null }
   }
 }
 
-async function showFailure(value: { message: string; requestId: string | null }): Promise<void> {
+function showFailure(value: { message: string; requestId: string | null }): void {
   failure.value = value
-  await nextTick()
-  summary.value?.focus()
+  attempt.value += 1
 }
 
 async function submit(): Promise<void> {
@@ -53,7 +54,7 @@ async function submit(): Promise<void> {
     ...(password.value ? {} : { password: 'Enter your password.' }),
   }
   if (fieldErrors.value.email || fieldErrors.value.password) {
-    await showFailure({ message: 'Check the highlighted fields.', requestId: null })
+    showFailure({ message: 'Check the highlighted fields.', requestId: null })
     return
   }
   submitting.value = true
@@ -63,9 +64,9 @@ async function submit(): Promise<void> {
   } catch (error) {
     if (error instanceof ApiError && error.status === 422) {
       fieldErrors.value = error.fieldErrors()
-      await showFailure({ message: 'Check the highlighted fields.', requestId: null })
+      showFailure({ message: 'Check the highlighted fields.', requestId: null })
     } else {
-      await showFailure(describe(error))
+      showFailure(describe(error))
     }
   } finally {
     submitting.value = false
@@ -75,18 +76,9 @@ async function submit(): Promise<void> {
 
 <template>
   <h1 class="text-heading text-primary">Sign in</h1>
-  <div
-    v-if="failure"
-    ref="summary"
-    role="alert"
-    tabindex="-1"
-    class="mt-4 rounded-md bg-danger-soft px-3 py-2 text-body text-danger"
-  >
-    <p>{{ failure.message }}</p>
-    <p v-if="failure.requestId" class="mt-1 font-mono text-caption">
-      Request ID: {{ failure.requestId }}
-    </p>
-  </div>
+  <FormAlert v-if="failure" :key="attempt" class="mt-4" :request-id="failure.requestId">
+    {{ failure.message }}
+  </FormAlert>
   <form class="mt-4 flex flex-col gap-4" novalidate @submit.prevent="submit">
     <HfInput
       v-model="email"
@@ -106,4 +98,9 @@ async function submit(): Promise<void> {
     />
     <HfButton type="submit" variant="primary" :loading="submitting">Sign in</HfButton>
   </form>
+  <p class="mt-4 text-center">
+    <RouterLink :to="{ name: 'forgot-password' }" class="text-body-strong text-brand underline">
+      Forgot your password?
+    </RouterLink>
+  </p>
 </template>

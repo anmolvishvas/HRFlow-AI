@@ -41,6 +41,18 @@ function authPage(
 
 export const routes: RouteRecordRaw[] = [
   authPage('/login', 'login', () => import('@/features/auth/LoginPage.vue')),
+  authPage(
+    '/forgot-password',
+    'forgot-password',
+    () => import('@/features/auth/ForgotPasswordPage.vue'),
+  ),
+  // API-13, API-14: the emailed links land here, with the token in the URL fragment.
+  authPage(
+    '/reset-password',
+    'reset-password',
+    () => import('@/features/auth/ResetPasswordPage.vue'),
+  ),
+  authPage('/accept-invite', 'accept-invite', () => import('@/features/auth/AcceptInvitePage.vue')),
   {
     path: '/',
     component: AppShell,
