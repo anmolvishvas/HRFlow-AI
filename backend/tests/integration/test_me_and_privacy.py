@@ -77,6 +77,7 @@ def test_me_describes_the_caller_from_the_database(api: TestClient, accounts: Ac
         "permissions": expected_permissions,
         "employee_id": None,
         "privacy_notice": {"notice_version": PRIVACY_NOTICE_VERSION, "acknowledged": True},
+        "password_change_required": False,
     }
     assert body["permissions"]["auth.user.manage"] == ["org"]
 

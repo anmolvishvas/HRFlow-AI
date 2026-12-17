@@ -420,6 +420,7 @@ erDiagram
 | is_platform_admin | boolean | N | default false | |
 | token_version | integer | N | default 1, ≥ 1; incremented on deactivation, role change or password change (ARCHITECTURE §7.2) | |
 | last_login_at | timestamptz | Y | | |
+| password_change_required | boolean | N | default false; `CHECK (NOT password_change_required OR is_platform_admin)`. True for the bootstrap Super Admin until they change the password `[DB-14]` | |
 
 #### `user_roles` — PRD §4, §14
 | Column | Type | Null | Constraints / notes | Class |
@@ -1432,7 +1433,7 @@ Tenant views are created with `security_invoker = true`, **so RLS applies to the
 |---|---|---|
 | `hrflow_owner` | Alembic migrations | Owns all objects. Not used at runtime. |
 | `hrflow_app` | api and worker | `SELECT, INSERT, UPDATE, DELETE` on tenant tables, **except** `INSERT, SELECT` only on `audit_logs`, `leave_ledger_entries`, `application_stage_history`, `llm_call_logs`, `key_result_checkins`. `SELECT` only on `ml_model_versions` and `organisations`. `EXECUTE` on the auth and purge functions (§8.5). **No `BYPASSRLS`.** |
-| `hrflow_platform` | Super Admin endpoints | `SELECT` on `organisations` and `platform.v_tenant_overview`; `INSERT`/`UPDATE` on `organisations`. **No grant on any employee table.** |
+| `hrflow_platform` | Super Admin endpoints | `SELECT` on `organisations` and `platform.v_tenant_overview`; `INSERT`/`UPDATE` on `organisations`; `SELECT`/`INSERT` on `audit_logs`, for platform events only (§8.3) `[DB-14]`; `EXECUTE` on `auth_bootstrap_platform_admin` (§8.5). **No grant on any employee table.** |
 
 ### 8.2 Tenant policy (applied to every [T] table)
 
@@ -1454,7 +1455,7 @@ CREATE POLICY tenant_isolation ON <t> TO hrflow_app
 |---|---|
 | `organisations` | `hrflow_app`: `USING (id = app_current_org())`, so a tenant reads only its own row. `hrflow_platform`: `USING (true)`. |
 | `users` | Tenant policy. Super Admin rows (`organisation_id IS NULL`) are never visible to tenants. |
-| `audit_logs` | Tenant policy for reads. Platform events (`organisation_id IS NULL`) are visible only to `hrflow_platform`. |
+| `audit_logs` | Tenant policy for reads. Platform events (`organisation_id IS NULL`) are visible only to `hrflow_platform`, through its `platform_events` policy (`USING` and `WITH CHECK organisation_id IS NULL`), which is also how they are written `[DB-14]`. |
 | `ml_model_versions` | No RLS (global, read-only for the app) |
 | `langgraph.*` | No RLS. Reachable only through `agent_runs` (RLS) by the worker, which knows the thread ID (ARCHITECTURE §8.2). |
 
@@ -1484,6 +1485,9 @@ Login and token refresh happen **before** a tenant context exists, but RLS would
 | `auth_revoke_refresh_family(family_id)` · `auth_revoke_user_refresh_tokens(user_id)` | Number of tokens revoked (logout and reuse detection; password change and deactivation). `[DB-10]` |
 | `auth_issue_user_token(user_id, purpose, token_hash, expires_at, created_by)` | New token id. The user's earlier unused tokens for the same purpose stop working. NULL for a Super Admin. `[DB-10]` |
 | `auth_consume_user_token(token_hash, purpose)` | Marks the token used and returns it, in one statement, so it works once only. `[DB-10]` |
+| `auth_platform_admin(user_id)` | email, status, token_version, password_change_required, for Super Admin rows only (each Super Admin request and refresh). `[DB-14]` |
+| `auth_set_platform_admin_password(user_id, password_hash)` | Whether it changed: sets an active Super Admin's password, clears `password_change_required` and bumps `token_version`. `[DB-14]` |
+| `auth_bootstrap_platform_admin(email, password_hash)` | The new Super Admin's id, or NULL if any Super Admin exists or the email is taken. Created with `password_change_required`. Executable by `hrflow_platform` only (used by `make bootstrap`). `[DB-14]` |
 | `jobs_stale_queued(older_than, limit)` | IDs (`id`, `organisation_id`) of tenant jobs still `queued` after `older_than`, oldest first, at most `limit`. Used by the worker's sweep, which re-dispatches jobs whose dispatch failed (API §13). `[DB-11]` |
 | `email_due_outbox(limit)` | IDs (`id`, `organisation_id`) of outbox rows due for sending (`pending`, or `sending` with an expired lease) that have attempts left, oldest first, at most `limit`. Used by the email sender (API §9.4). `[DB-13]` |
 | `purge_expired(category, before)` | Deletes rows past retention for the given category. **Refuses audit-log cutoffs newer than 1 year** (§9.6). |
@@ -1682,3 +1686,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-11 | Cross-tenant lookup for the job sweep (migration 0005) | API §13 requires a sweep that re-dispatches `queued` jobs whose dispatch failed, but the worker has no tenant context and RLS hides every row without one. Added one SECURITY DEFINER function, `jobs_stale_queued` (§8.5): it returns only job and organisation IDs, only for `queued` tenant jobs older than the given age, capped per call. It runs through a SELECT-only `jobs_definer` owner policy on `background_jobs`. Trade-off: the app role can list other tenants' stranded job IDs (never their contents). Alternatives rejected: giving the platform role access to `background_jobs` (it must have no tenant-table grants), and per-organisation scans (the app role cannot list organisations). Approved by the owner on 16 Dec 2026. |
 | DB-12 | Defaults and checks added by migration 0006 (`email_outbox`) | `status` defaults to `pending`, `attempts` to 0 (0–5) and `next_attempt_at` to `now()`; `template_params` must be a JSON object; `sent_at` is set exactly when `status = 'sent'`; the standard `updated_at` trigger. Approved by the owner on 16 Dec 2026. |
 | DB-13 | Cross-tenant lookup for the email sender (migration 0007) | Same pattern as DB-11. The sender runs for no tenant; `email_due_outbox` (§8.5) returns only outbox and organisation IDs of rows `pending` or `sending` that are due and have attempts left, capped per call, through a SELECT-only `email_definer` owner policy on `email_outbox`. Each row is then claimed and sent in its own tenant context. Approved by the owner on 16 Dec 2026. |
+| DB-14 | Super Admin sign-in and bootstrap (migration 0008) | Super Admin rows have no organisation, so RLS hides them from the app and the platform role has no grant on `users`. Added: `users.password_change_required` (Super Admin rows only) for the forced change of the bootstrap password (API §12); the three definer functions in §8.5; the `platform_events` policy and `SELECT`/`INSERT` on `audit_logs` for `hrflow_platform`, so platform events are written and read with no organisation (§8.3). The bootstrap function refuses once any Super Admin exists, so the platform role cannot create more. **Pending the owner's approval.** |

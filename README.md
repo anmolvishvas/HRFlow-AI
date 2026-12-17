@@ -72,6 +72,7 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 | `make services` | Start only Postgres and Redis (for running tests on the host) |
 | `make migrate` | Apply database migrations (also runs automatically before the API starts) |
 | `make seed` | Load the synthetic demo data (3 fictional organisations for now); safe to run again |
+| `make bootstrap` | Create the first Super Admin from `BOOTSTRAP_SUPERADMIN_*`; does nothing once one exists |
 | `make db-reset` | Delete the local database volume; the next `make dev` recreates it |
 | `make install` | Install backend (uv) and frontend (pnpm) dependencies on the host |
 | `make lint` | Ruff (lint and format check), ESLint, Prettier check |
@@ -107,6 +108,7 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `SMTP_SECURITY` | no | `starttls` (default), `tls`, or `none` (Mailpit; refused in staging and production) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | no | SMTP login, if the relay needs one |
 | `EMAIL_FROM` | yes | Sender address, for example `"HRFlow AI <no-reply@example.com>"` (quote it in `.env`) |
+| `BOOTSTRAP_SUPERADMIN_EMAIL`, `BOOTSTRAP_SUPERADMIN_PASSWORD` | for `make bootstrap` only | The first Super Admin. The password is temporary (changed at first sign-in); remove both after bootstrap |
 
 The frontend reads only `VITE_API_BASE_URL` (default `/api/v1`). `VITE_` variables are public by definition, and CI fails if one looks like a secret.
 

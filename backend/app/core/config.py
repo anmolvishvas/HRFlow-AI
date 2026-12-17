@@ -114,6 +114,21 @@ class Settings(BaseSettings):
 
 
 @lru_cache
+class BootstrapSettings(BaseSettings):
+    """The first Super Admin, read only by `python -m app.seed.bootstrap` (API §12).
+
+    Remove both variables once the bootstrap has run; the password is temporary,
+    because the Super Admin must change it at first sign-in (DB-14).
+    """
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", frozen=True)
+
+    bootstrap_superadmin_email: str = Field(
+        min_length=3, max_length=254, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    )
+    bootstrap_superadmin_password: SecretStr
+
+
 def get_settings() -> Settings:
     # Values come from the environment (and `.env` locally); pydantic validates them.
     return Settings()

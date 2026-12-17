@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Path, Query, Request, Response, status
 
-from app.core.auth import CurrentUser, SignedInUser
+from app.core.auth import CurrentUser, SignedInAccount, SignedInUser
 from app.core.config import Settings
 from app.core.errors import Forbidden, Unauthenticated
 from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE, AUTH_USER_READ
@@ -61,7 +61,13 @@ me_router = APIRouter(prefix=API_PREFIX, tags=["me"])
 
 def _deps(request: Request) -> AuthDeps:
     state = request.app.state
-    return AuthDeps(db=state.db, redis=state.redis, settings=state.settings, queue=state.queue)
+    return AuthDeps(
+        db=state.db,
+        platform_db=state.platform_db,
+        redis=state.redis,
+        settings=state.settings,
+        queue=state.queue,
+    )
 
 
 def _client(request: Request) -> ClientInfo:
@@ -179,7 +185,7 @@ async def reset_password(body: ResetPasswordRequest, request: Request) -> None:
     openapi_extra=declare(AUTHENTICATED),
 )
 async def change_password(
-    body: ChangePasswordRequest, request: Request, principal: SignedInUser
+    body: ChangePasswordRequest, request: Request, principal: SignedInAccount
 ) -> None:
     await service.change_password(
         _deps(request),
@@ -234,7 +240,7 @@ async def resend_invite(
 
 
 @me_router.get("/me", openapi_extra=declare(AUTHENTICATED))
-async def me(request: Request, response: Response, principal: SignedInUser) -> MeResponse:
+async def me(request: Request, response: Response, principal: SignedInAccount) -> MeResponse:
     response.headers["Cache-Control"] = "no-store"
     return await service.get_me(_deps(request), principal)
 

@@ -125,6 +125,19 @@ async def set_last_login(session: AsyncSession, user_id: uuid.UUID, at: datetime
     )
 
 
+async def set_platform_admin_password(
+    session: AsyncSession, user_id: uuid.UUID, password_hash: str
+) -> bool:
+    """Set a Super Admin's password, end any forced change and bump the token version."""
+    changed: bool = (
+        await session.execute(
+            text("SELECT auth_set_platform_admin_password(:user_id, :password_hash)"),
+            {"user_id": user_id, "password_hash": password_hash},
+        )
+    ).scalar_one()
+    return changed
+
+
 async def revoke_user_refresh_tokens(session: AsyncSession, user_id: uuid.UUID) -> int:
     revoked: int = (
         await session.execute(

@@ -12,8 +12,11 @@ to be acknowledged (API §3.2 step 4; FR-CMP-01). Only `/auth/*`, `/me` and
 `/privacy-notice/*` use `SignedInUser`, which skips that check, so a new route
 cannot forget it.
 
-Super Admin sessions (tokens without `org`) are rejected until the platform
-module provides their lookup.
+Super Admin sessions (tokens without `org`) are checked through a SECURITY
+DEFINER lookup on every request, without the cache (DB-14). A Super Admin gets
+404 from tenant routes (API §3.2); only routes that accept `SignedInAccount`
+(`/me`, `/auth/password/change`) serve both kinds of caller. Super Admins have
+no privacy gate: they hold no tenant data (API-17).
 """
 
 import json
@@ -29,7 +32,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 
 from app.core.db import Database
-from app.core.errors import PrivacyAckRequired, Unauthenticated
+from app.core.errors import NotFound, PrivacyAckRequired, Unauthenticated
 from app.core.permissions import Role
 from app.core.ratelimit import DEFAULT_PER_USER, hit
 from app.core.security import decode_access_token
@@ -57,6 +60,10 @@ _LOAD_STATE = text("""
     WHERE u.id = :user_id
     GROUP BY u.id, u.status, u.token_version, o.status
 """)
+_LOAD_PLATFORM_ADMIN = text(
+    "SELECT email, status, token_version, password_change_required "
+    "FROM auth_platform_admin(:user_id)"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +95,30 @@ class UserState:
             and self.organisation_status == "active"
             and self.token_version == token_version
         )
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformPrincipal:
+    """A Super Admin: no organisation, and only the `platform` permissions (API §3.3)."""
+
+    user_id: uuid.UUID
+    # DB-14: the bootstrap password must be changed before platform routes open.
+    password_change_required: bool
+
+    @property
+    def roles(self) -> frozenset[Role]:
+        return frozenset({Role.SUPER_ADMIN})
+
+
+@dataclass(frozen=True, slots=True)
+class PlatformAdminState:
+    email: str
+    status: str
+    token_version: int
+    password_change_required: bool
+
+    def allows(self, token_version: int) -> bool:
+        return self.status == "active" and self.token_version == token_version
 
 
 def _cache_key(context: TenantContext) -> str:
@@ -164,10 +195,21 @@ async def load_user_state(db: Database, context: TenantContext) -> UserState | N
     )
 
 
-async def current_user(
+async def load_platform_admin_state(db: Database, user_id: uuid.UUID) -> PlatformAdminState | None:
+    """A Super Admin's state, or None if `user_id` is not a Super Admin (DB-14)."""
+    async with db.pre_tenant_transaction() as session:
+        row = (await session.execute(_LOAD_PLATFORM_ADMIN, {"user_id": user_id})).one_or_none()
+    if row is None:
+        return None
+    return PlatformAdminState(
+        str(row.email), row.status, row.token_version, row.password_change_required
+    )
+
+
+async def signed_in_account(
     request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-) -> Principal:
+) -> Principal | PlatformPrincipal:
     """Authenticate the request or raise `Unauthenticated` (401), never saying why."""
     if credentials is None:
         raise Unauthenticated
@@ -175,12 +217,17 @@ async def current_user(
     claims = decode_access_token(
         credentials.credentials, secret=settings.jwt_secret.get_secret_value()
     )
-    if claims.organisation_id is None:
-        raise Unauthenticated
 
     redis: Redis = request.app.state.redis
     # API §3.2 step 1. Keyed by user, so it runs once the token's signature is verified.
     await hit(redis, DEFAULT_PER_USER, str(claims.user_id))
+
+    if claims.organisation_id is None:
+        admin = await load_platform_admin_state(request.app.state.db, claims.user_id)
+        if admin is None or not admin.allows(claims.token_version):
+            raise Unauthenticated
+        structlog.contextvars.bind_contextvars(user_id=str(claims.user_id))
+        return PlatformPrincipal(claims.user_id, admin.password_change_required)
 
     context = TenantContext(organisation_id=claims.organisation_id, user_id=claims.user_id)
     state = await _cached_state(redis, context)
@@ -204,6 +251,15 @@ async def current_user(
     )
 
 
+async def current_user(
+    account: Annotated[Principal | PlatformPrincipal, Depends(signed_in_account)],
+) -> Principal:
+    """A tenant user. A Super Admin gets 404 here, as on every tenant route (API §3.2)."""
+    if isinstance(account, PlatformPrincipal):
+        raise NotFound
+    return account
+
+
 async def acknowledged_user(principal: Annotated[Principal, Depends(current_user)]) -> Principal:
     """`current_user`, but 403 `privacy-ack-required` until the notice is acknowledged."""
     if not principal.privacy_acknowledged:
@@ -215,3 +271,5 @@ async def acknowledged_user(principal: Annotated[Principal, Depends(current_user
 CurrentUser = Annotated[Principal, Depends(acknowledged_user)]
 # Only for the routes a user needs before acknowledging the notice.
 SignedInUser = Annotated[Principal, Depends(current_user)]
+# Only for the routes that serve Super Admins too: /me and /auth/password/change.
+SignedInAccount = Annotated[Principal | PlatformPrincipal, Depends(signed_in_account)]

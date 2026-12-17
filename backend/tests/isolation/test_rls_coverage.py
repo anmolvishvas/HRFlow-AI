@@ -9,6 +9,8 @@ from tests.isolation.registry import (
     NO_APP_ACCESS_TABLES,
     NO_RLS_TABLES,
     OWNER_POLICIES,
+    PLATFORM_FUNCTIONS,
+    PLATFORM_GRANTS,
     SPECIAL_POLICY_TABLES,
     TENANT_TABLES,
 )
@@ -84,6 +86,19 @@ def test_runtime_roles_cannot_bypass_rls(owner_engine: Engine) -> None:
     assert all(not row[1] and not row[2] for row in rows)
 
 
+def test_platform_role_grants_match_the_registry(owner_engine: Engine) -> None:
+    with owner_engine.connect() as connection:
+        rows = connection.execute(
+            text("""
+                SELECT table_name, array_agg(privilege_type::text)
+                FROM information_schema.role_table_grants
+                WHERE grantee = 'hrflow_platform' AND table_schema = 'public'
+                GROUP BY table_name
+            """)
+        ).all()
+    assert {row[0]: frozenset(row[1]) for row in rows} == PLATFORM_GRANTS
+
+
 def test_app_role_grants_match_the_registry(owner_engine: Engine) -> None:
     with owner_engine.connect() as connection:
         rows = connection.execute(
@@ -143,5 +158,6 @@ def test_security_definer_functions_are_the_listed_ones(owner_engine: Engine) ->
     for name, owner, config, app_can, platform_can in rows:
         assert owner == "hrflow_owner", name
         assert "search_path=pg_catalog, public, pg_temp" in config, f"{name}: {config}"
-        assert app_can, f"{name}: hrflow_app must be able to execute it"
-        assert not platform_can, f"{name}: only hrflow_app may execute it"
+        platform_only = name in PLATFORM_FUNCTIONS
+        assert app_can is not platform_only, f"{name}: hrflow_app execute is {app_can}"
+        assert platform_can is platform_only, f"{name}: hrflow_platform execute is {platform_can}"
