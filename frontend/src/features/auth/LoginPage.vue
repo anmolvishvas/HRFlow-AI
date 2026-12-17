@@ -25,6 +25,8 @@ const failure = ref<{ message: string; requestId: string | null } | null>(null)
 const submitting = ref(false)
 // Remounts the alert on every failed attempt, so it takes focus each time.
 const attempt = ref(0)
+// Set by the router after a password change ended the session (router.ts).
+const passwordChanged = route.query.changed === '1'
 
 function describe(error: unknown): { message: string; requestId: string | null } {
   if (error instanceof ApiError && error.status === 401) {
@@ -76,6 +78,9 @@ async function submit(): Promise<void> {
 
 <template>
   <h1 class="text-heading text-primary">Sign in</h1>
+  <FormAlert v-if="passwordChanged && !failure" tone="success" class="mt-4">
+    Your password has been changed. Sign in with your new password.
+  </FormAlert>
   <FormAlert v-if="failure" :key="attempt" class="mt-4" :request-id="failure.requestId">
     {{ failure.message }}
   </FormAlert>

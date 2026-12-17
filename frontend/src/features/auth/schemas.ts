@@ -40,3 +40,13 @@ export const acceptInviteSchema = toTypedSchema(
     .object({ password: newPassword, confirm_password: confirmation })
     .refine((v) => v.confirm_password === v.password, MISMATCH),
 )
+
+export const changePasswordSchema = toTypedSchema(
+  z
+    .object({
+      current_password: z.string().min(1, 'Enter your current password.'),
+      new_password: newPassword,
+      confirm_password: confirmation,
+    })
+    .refine((v) => v.confirm_password === v.new_password, MISMATCH),
+)

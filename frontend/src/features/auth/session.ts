@@ -10,18 +10,29 @@ import { api, bindSession, CSRF_HEADERS, unwrap, type Schemas } from '@/api/clie
 
 export type Me = Schemas['MeResponse']
 export type SessionStatus = 'unknown' | 'signed-in' | 'signed-out'
+/** Why the last session ended: decides where the app goes next (router.ts). */
+export type SessionEnd = 'expired' | 'signed-out' | 'password-changed'
 
 export const useSessionStore = defineStore('session', () => {
   const accessToken = ref<string | null>(null)
   const user = ref<Me | null>(null)
   const status = ref<SessionStatus>('unknown')
+  const endedBy = ref<SessionEnd | null>(null)
 
   let refreshing: Promise<boolean> | null = null
   let restoring: Promise<void> | null = null
 
   const signedIn = computed(() => status.value === 'signed-in')
 
-  function clear(): void {
+  /** API-17: a Super Admin must replace the bootstrap password before anything else. */
+  const mustChangePassword = computed(() => user.value?.password_change_required === true)
+  /** FR-CMP-01: tenant users acknowledge the current notice first (Super Admins have none). */
+  const mustAcknowledgeNotice = computed(
+    () => user.value?.privacy_notice != null && !user.value.privacy_notice.acknowledged,
+  )
+
+  function clear(reason: SessionEnd): void {
+    endedBy.value = reason
     accessToken.value = null
     user.value = null
     status.value = 'signed-out'
@@ -35,7 +46,7 @@ export const useSessionStore = defineStore('session', () => {
   async function requestRefresh(): Promise<boolean> {
     const { data, response } = await api.POST('/auth/refresh', { headers: CSRF_HEADERS })
     if (!response.ok || !data) {
-      clear()
+      clear('expired')
       return false
     }
     accessToken.value = data.access_token
@@ -56,7 +67,9 @@ export const useSessionStore = defineStore('session', () => {
       if (status.value === 'unknown' && (await refresh())) {
         await loadMe()
       }
-    })().catch(clear)
+    })().catch(() => {
+      clear('expired')
+    })
     return restoring
   }
 
@@ -67,7 +80,7 @@ export const useSessionStore = defineStore('session', () => {
     try {
       await loadMe()
     } catch (error) {
-      clear()
+      clear('expired')
       throw error
     }
   }
@@ -78,10 +91,32 @@ export const useSessionStore = defineStore('session', () => {
    */
   async function signOut(): Promise<void> {
     unwrap(await api.POST('/auth/logout', { headers: CSRF_HEADERS }))
-    clear()
+    clear('signed-out')
+  }
+
+  /**
+   * After a password change: the server has already ended every session of this
+   * user (token version bumped, refresh tokens revoked), so only local state is left.
+   */
+  function endLocally(): void {
+    clear('password-changed')
   }
 
   bindSession({ accessToken: () => accessToken.value, refresh })
 
-  return { accessToken, user, status, signedIn, refresh, restore, signIn, signOut }
+  return {
+    accessToken,
+    user,
+    status,
+    endedBy,
+    signedIn,
+    mustChangePassword,
+    mustAcknowledgeNotice,
+    loadMe,
+    refresh,
+    restore,
+    signIn,
+    signOut,
+    endLocally,
+  }
 })

@@ -93,4 +93,18 @@ describe('LoginPage', () => {
     await fillAndSubmit(wrapper)
     expect(router.currentRoute.value.path).toBe('/')
   })
+
+  it('confirms a password change', async () => {
+    const wrapper = await mountAt('/login?changed=1')
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toContain('Your password has been changed.')
+  })
+
+  it('replaces the confirmation with a sign-in failure', async () => {
+    fetchMock.mockResolvedValueOnce(problem(401, 'invalid-credentials'))
+    const wrapper = await mountAt('/login?changed=1')
+    await fillAndSubmit(wrapper)
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+  })
 })
