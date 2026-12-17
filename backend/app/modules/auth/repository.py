@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import text
+from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -355,4 +355,134 @@ async def acknowledge(
             ON CONFLICT (user_id, notice_version) DO NOTHING
         """),
         {"organisation_id": organisation_id, "user_id": user_id, "version": notice_version},
+    )
+
+
+# --- Users and roles ------------------------------------------------------------------
+
+_USER_COLUMNS = """
+    u.id, u.email, u.status, u.last_login_at, u.created_at, u.token_version,
+    u.password_hash IS NOT NULL AS has_password,
+    coalesce(
+        (SELECT array_agg(r.role ORDER BY r.role) FROM user_roles r WHERE r.user_id = u.id),
+        '{}'
+    ) AS roles
+"""
+# Whitelisted sort expressions (API §2.6); the id keeps pages stable.
+USER_SORTS = {
+    "created_at": "u.created_at, u.id",
+    "-created_at": "u.created_at DESC, u.id DESC",
+    "email": "u.email, u.id",
+    "-email": "u.email DESC, u.id DESC",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class UserRow:
+    id: uuid.UUID
+    email: str
+    status: str
+    last_login_at: datetime | None
+    created_at: datetime
+    token_version: int
+    has_password: bool
+    roles: tuple[str, ...]
+
+
+def _user_row(row: RowMapping) -> UserRow:
+    return UserRow(
+        id=row["id"],
+        email=row["email"],
+        status=row["status"],
+        last_login_at=row["last_login_at"],
+        created_at=row["created_at"],
+        token_version=row["token_version"],
+        has_password=row["has_password"],
+        roles=tuple(row["roles"]),
+    )
+
+
+async def list_users(
+    session: AsyncSession, *, statuses: list[str], sort: str, limit: int, offset: int
+) -> tuple[list[UserRow], int]:
+    """A page of the organisation's users (RLS limits it to the context) and the total."""
+    order_by = USER_SORTS[sort]
+    where = "WHERE u.status = ANY(CAST(:statuses AS text[]))" if statuses else ""
+    rows = (
+        (
+            await session.execute(
+                # Only whitelisted fragments are formatted in; values are bound.
+                text(f"""
+                SELECT {_USER_COLUMNS}, count(*) OVER () AS total
+                FROM users u {where}
+                ORDER BY {order_by} LIMIT :limit OFFSET :offset
+            """),  # noqa: S608 - fragments come from USER_SORTS and constants only
+                {"statuses": statuses, "limit": limit, "offset": offset},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if rows:
+        return [_user_row(row) for row in rows], int(rows[0]["total"])
+    total: int = (
+        await session.execute(
+            text(f"SELECT count(*) FROM users u {where}"),  # noqa: S608 - constant fragment
+            {"statuses": statuses},
+        )
+    ).scalar_one()
+    return [], total
+
+
+async def user(session: AsyncSession, user_id: uuid.UUID) -> UserRow | None:
+    row = (
+        (
+            await session.execute(
+                text(f"SELECT {_USER_COLUMNS} FROM users u WHERE u.id = :id"),  # noqa: S608 - constant
+                {"id": user_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return _user_row(row) if row else None
+
+
+async def bump_version(session: AsyncSession, user_id: uuid.UUID, expected: int) -> bool:
+    """Increment `token_version` if it is still `expected`; ends the user's access tokens."""
+    row = (
+        await session.execute(
+            text("""
+                UPDATE users SET token_version = token_version + 1
+                WHERE id = :id AND token_version = :expected
+                RETURNING id
+            """),
+            {"id": user_id, "expected": expected},
+        )
+    ).one_or_none()
+    return row is not None
+
+
+async def replace_roles(
+    session: AsyncSession,
+    *,
+    organisation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    roles: list[str],
+    granted_by: uuid.UUID,
+) -> None:
+    await session.execute(text("DELETE FROM user_roles WHERE user_id = :id"), {"id": user_id})
+    await grant_roles(
+        session,
+        organisation_id=organisation_id,
+        user_id=user_id,
+        roles=roles,
+        granted_by=granted_by,
+    )
+
+
+async def set_status(session: AsyncSession, user_id: uuid.UUID, status: str) -> None:
+    await session.execute(
+        text("UPDATE users SET status = :status WHERE id = :id"),
+        {"status": status, "id": user_id},
     )

@@ -10,8 +10,13 @@ service) or `PUBLIC`. A test fails if a route has no declaration
 OpenAPI document as `x-permission`.
 """
 
+from collections.abc import Callable
 from typing import Any, Final
 
+from fastapi import Request
+from pydantic import BaseModel
+
+from app.core.errors import FieldError, ValidationError
 from app.core.permissions import Permission
 
 API_PREFIX = "/api/v1"
@@ -28,3 +33,34 @@ def declare(access: Permission | str) -> dict[str, Any]:
     if access not in (PUBLIC, AUTHENTICATED):
         raise ValueError(f"unknown route access {access!r}")
     return {PERMISSION_KEY: access}
+
+
+# --- Collections (API §2.2, §2.6) -----------------------------------------------------
+
+DEFAULT_PAGE_SIZE = 25
+MAX_PAGE_SIZE = 100  # NFR-PERF-05
+
+
+class Page[T](BaseModel):
+    """A page of a collection: `{items, page, page_size, total}`."""
+
+    items: list[T]
+    page: int
+    page_size: int
+    total: int
+
+
+def only_query_params(*allowed: str) -> Callable[[Request], None]:
+    """A route dependency: 422 for any query parameter the endpoint does not list (API §2.6)."""
+
+    def check(request: Request) -> None:
+        unknown = sorted(set(request.query_params) - set(allowed))
+        if unknown:
+            raise ValidationError(
+                *(
+                    FieldError(name, "unknown_parameter", "This parameter is not supported.")
+                    for name in unknown
+                )
+            )
+
+    return check

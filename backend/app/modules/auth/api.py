@@ -9,14 +9,23 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Path, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Path, Query, Request, Response, status
 
 from app.core.auth import CurrentUser, SignedInUser
 from app.core.config import Settings
 from app.core.errors import Forbidden, Unauthenticated
-from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE
+from app.core.permissions import AUTH_INVITE_RESEND, AUTH_USER_MANAGE, AUTH_USER_READ
 from app.core.ratelimit import client_ip
-from app.core.routing import API_PREFIX, AUTHENTICATED, PUBLIC, declare
+from app.core.routing import (
+    API_PREFIX,
+    AUTHENTICATED,
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    PUBLIC,
+    Page,
+    declare,
+    only_query_params,
+)
 from app.modules.auth import service
 from app.modules.auth.schemas import (
     AcceptInviteRequest,
@@ -29,8 +38,12 @@ from app.modules.auth.schemas import (
     LoginRequest,
     MeResponse,
     PrivacyNotice,
+    ReplaceRolesRequest,
     ResetPasswordRequest,
     TokenResponse,
+    UserSort,
+    UserStatus,
+    UserSummary,
 )
 from app.modules.auth.service import AuthDeps, ClientInfo, IssuedSession
 
@@ -240,3 +253,50 @@ async def acknowledge_privacy_notice(
     body: AcknowledgeNoticeRequest, request: Request, principal: SignedInUser
 ) -> None:
     await service.acknowledge_privacy_notice(_deps(request), principal, body)
+
+
+@users_router.get(
+    "",
+    dependencies=[Depends(only_query_params("page", "page_size", "status", "sort"))],
+    openapi_extra=declare(AUTH_USER_READ),
+)
+async def list_users(
+    request: Request,
+    principal: CurrentUser,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+    status_filter: Annotated[list[UserStatus] | None, Query(alias="status")] = None,
+    sort: UserSort = UserSort.CREATED_AT_DESC,
+) -> Page[UserSummary]:
+    return await service.list_users(
+        _deps(request),
+        principal,
+        page=page,
+        page_size=page_size,
+        statuses=status_filter or [],
+        sort=sort,
+    )
+
+
+@users_router.patch("/{user_id}/roles", openapi_extra=declare(AUTH_USER_MANAGE))
+async def replace_roles(
+    user_id: Annotated[uuid.UUID, Path()],
+    body: ReplaceRolesRequest,
+    request: Request,
+    principal: CurrentUser,
+) -> UserSummary:
+    return await service.replace_roles(_deps(request), principal, user_id, body)
+
+
+@users_router.post("/{user_id}/deactivate", openapi_extra=declare(AUTH_USER_MANAGE))
+async def deactivate_user(
+    user_id: Annotated[uuid.UUID, Path()], request: Request, principal: CurrentUser
+) -> UserSummary:
+    return await service.deactivate_user(_deps(request), principal, user_id)
+
+
+@users_router.post("/{user_id}/reactivate", openapi_extra=declare(AUTH_USER_MANAGE))
+async def reactivate_user(
+    user_id: Annotated[uuid.UUID, Path()], request: Request, principal: CurrentUser
+) -> UserSummary:
+    return await service.reactivate_user(_deps(request), principal, user_id)

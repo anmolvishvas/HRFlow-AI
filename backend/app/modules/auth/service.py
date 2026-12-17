@@ -12,6 +12,10 @@ single-use, expiring link (FR-AUTH-04).
 
 The signed-in user: `/me` and the privacy notice (FR-CMP-01), both available
 before the notice is acknowledged.
+
+Users and roles: Org Admins change roles and deactivate users; both end the
+user's access at once (FR-AUTH-09). An Org Admin cannot remove their own Org
+Admin role or deactivate themselves, so every organisation keeps one (API-16).
 """
 
 import ipaddress
@@ -36,10 +40,13 @@ from app.core.errors import Conflict, FieldError, NotFound, Unauthenticated, Val
 from app.core.permissions import (
     AUTH_INVITE_RESEND,
     AUTH_USER_MANAGE,
+    AUTH_USER_READ,
+    Role,
     Scope,
     effective_permissions,
     require,
 )
+from app.core.routing import Page
 from app.core.security import (
     MAX_PASSWORD_LENGTH,
     MIN_PASSWORD_LENGTH,
@@ -54,7 +61,12 @@ from app.core.security import (
 )
 from app.core.tenancy import TenantContext
 from app.modules.auth import repository
-from app.modules.auth.repository import InviteTarget, LoginCandidate, StoredRefreshToken
+from app.modules.auth.repository import (
+    InviteTarget,
+    LoginCandidate,
+    StoredRefreshToken,
+    UserRow,
+)
 from app.modules.auth.schemas import (
     AcknowledgeNoticeRequest,
     InviteDetails,
@@ -66,6 +78,10 @@ from app.modules.auth.schemas import (
     PasswordResetEmail,
     PrivacyNotice,
     PrivacyStatus,
+    ReplaceRolesRequest,
+    UserSort,
+    UserStatus,
+    UserSummary,
 )
 
 _log = structlog.get_logger("auth")
@@ -708,3 +724,144 @@ async def acknowledge_privacy_notice(
         )
     # The cached session state says "not acknowledged"; drop it so access opens now.
     await evict_principal(deps.redis, principal.tenant_context)
+
+
+# --- Users and roles ------------------------------------------------------------------
+
+STALE_USER = "This user has changed since you loaded it. Reload and try again."
+OWN_ADMIN_ROLE = "You cannot remove your own Org Admin role."
+OWN_ACCOUNT = "You cannot deactivate your own account."
+
+
+def _summary(row: UserRow) -> UserSummary:
+    return UserSummary(
+        id=row.id,
+        email=row.email,
+        status=UserStatus(row.status),
+        roles=[Role(role) for role in row.roles],
+        last_login_at=row.last_login_at,
+        created_at=row.created_at,
+        version=row.token_version,
+    )
+
+
+async def list_users(
+    deps: AuthDeps,
+    principal: Principal,
+    *,
+    page: int,
+    page_size: int,
+    statuses: list[UserStatus],
+    sort: UserSort,
+) -> Page[UserSummary]:
+    """The organisation's users with status and roles (FR-AUTH-06)."""
+    require(principal.roles, AUTH_USER_READ, Scope.ORG)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        rows, total = await repository.list_users(
+            session,
+            statuses=[status.value for status in statuses],
+            sort=sort.value,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+    return Page(items=[_summary(row) for row in rows], page=page, page_size=page_size, total=total)
+
+
+async def _target(session: AsyncSession, user_id: uuid.UUID) -> UserRow:
+    # RLS hides other organisations' users, so their IDs are 404 (FR-AUTH-07).
+    row = await repository.user(session, user_id)
+    if row is None:
+        raise NotFound
+    return row
+
+
+async def replace_roles(
+    deps: AuthDeps, principal: Principal, user_id: uuid.UUID, body: ReplaceRolesRequest
+) -> UserSummary:
+    """Replace a user's roles (FR-AUTH-06, FR-AUTH-09). Their access tokens stop
+    working at once; a refresh issues one with the new roles."""
+    require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
+    roles = sorted(role.value for role in body.roles)
+    context = principal.tenant_context
+    async with deps.db.transaction(context) as session:
+        target = await _target(session, user_id)
+        if list(target.roles) == roles:
+            return _summary(target)  # API §2.4: repeating a command changes nothing
+        if user_id == principal.user_id and Role.ORG_ADMIN not in body.roles:
+            raise Conflict(OWN_ADMIN_ROLE)
+        # `token_version` is the user's version (API-16); the update checks it again.
+        if body.version != target.token_version or not await repository.bump_version(
+            session, user_id, body.version
+        ):
+            raise Conflict(STALE_USER)
+        await repository.replace_roles(
+            session,
+            organisation_id=principal.organisation_id,
+            user_id=user_id,
+            roles=roles,
+            granted_by=principal.user_id,
+        )
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="auth.user.roles_change",
+            entity_type="user",
+            entity_id=user_id,
+            changes=audit.summarise_changes({"roles": list(target.roles)}, {"roles": roles}),
+        )
+        updated = await _target(session, user_id)
+    await evict_principal(deps.redis, TenantContext(principal.organisation_id, user_id))
+    return _summary(updated)
+
+
+async def deactivate_user(deps: AuthDeps, principal: Principal, user_id: uuid.UUID) -> UserSummary:
+    """Deactivate a user: their sessions end at once (FR-AUTH-09)."""
+    require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
+    context = principal.tenant_context
+    async with deps.db.transaction(context) as session:
+        target = await _target(session, user_id)
+        if target.status == UserStatus.DEACTIVATED:
+            return _summary(target)
+        if user_id == principal.user_id:
+            raise Conflict(OWN_ACCOUNT)
+        if not await repository.bump_version(session, user_id, target.token_version):
+            raise Conflict(STALE_USER)
+        await repository.set_status(session, user_id, UserStatus.DEACTIVATED)
+        await repository.revoke_user_refresh_tokens(session, user_id)
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="auth.user.deactivate",
+            entity_type="user",
+            entity_id=user_id,
+            changes=audit.summarise_changes(
+                {"status": target.status}, {"status": UserStatus.DEACTIVATED.value}
+            ),
+        )
+        updated = await _target(session, user_id)
+    await evict_principal(deps.redis, TenantContext(principal.organisation_id, user_id))
+    return _summary(updated)
+
+
+async def reactivate_user(deps: AuthDeps, principal: Principal, user_id: uuid.UUID) -> UserSummary:
+    """Reactivate a user. One who never set a password goes back to `invited` and
+    needs a new invite (API-16)."""
+    require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
+    context = principal.tenant_context
+    async with deps.db.transaction(context) as session:
+        target = await _target(session, user_id)
+        if target.status != UserStatus.DEACTIVATED:
+            return _summary(target)
+        status = UserStatus.ACTIVE if target.has_password else UserStatus.INVITED
+        await repository.set_status(session, user_id, status)
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="auth.user.reactivate",
+            entity_type="user",
+            entity_id=user_id,
+            changes=audit.summarise_changes({"status": target.status}, {"status": status.value}),
+        )
+        updated = await _target(session, user_id)
+    await evict_principal(deps.redis, TenantContext(principal.organisation_id, user_id))
+    return _summary(updated)
