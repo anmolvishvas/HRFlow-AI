@@ -470,6 +470,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/{employee_id}/sensitive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Sensitive */
+        patch: operations["update_sensitive_api_v1_employees__employee_id__sensitive_patch"];
+        trace?: never;
+    };
     "/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -561,7 +578,7 @@ export interface components {
         };
         /**
          * CreateEmployeeRequest
-         * @description FR-EMP-03 identity and job fields. Restricted fields are set separately.
+         * @description FR-EMP-03 identity, job and, optionally, Restricted fields.
          */
         CreateEmployeeRequest: {
             /** Employee Code */
@@ -599,6 +616,7 @@ export interface components {
             date_of_joining: string;
             /** Probation End Date */
             probation_end_date?: string | null;
+            sensitive?: components["schemas"]["EmployeeSensitiveValues"] | null;
             /**
              * Invite
              * @description Also create a login with the Employee role and email an invite
@@ -674,6 +692,18 @@ export interface components {
              */
             updated_at: string;
         };
+        /** EmergencyContact */
+        EmergencyContact: {
+            /** Name */
+            name: string;
+            /** Relation */
+            relation: string;
+            /**
+             * Phone
+             * @description E.164, such as +919876543210
+             */
+            phone: string;
+        };
         /**
          * Employee
          * @description The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06).
@@ -740,6 +770,45 @@ export interface components {
             updated_at: string;
         };
         /**
+         * EmployeeSensitiveSummary
+         * @description What HR sees without revealing: the hints and which fields have a value.
+         */
+        EmployeeSensitiveSummary: {
+            /** Pan Hint */
+            pan_hint: string | null;
+            /** Uan Hint */
+            uan_hint: string | null;
+            /** Esi Hint */
+            esi_hint: string | null;
+            /** Bank Account Hint */
+            bank_account_hint: string | null;
+            /** Recorded */
+            recorded: components["schemas"]["SensitiveField"][];
+        };
+        /**
+         * EmployeeSensitiveValues
+         * @description Restricted fields (FR-EMP-03, NFR-SEC-05). Fields left out keep their value;
+         *     `null` clears one. Values are encrypted before they are stored.
+         */
+        EmployeeSensitiveValues: {
+            /** Date Of Birth */
+            date_of_birth?: string | null;
+            gender?: components["schemas"]["Gender"] | null;
+            /** Personal Address */
+            personal_address?: string | null;
+            emergency_contact?: components["schemas"]["EmergencyContact"] | null;
+            /** Pan */
+            pan?: string | null;
+            /** Uan */
+            uan?: string | null;
+            /** Esi Number */
+            esi_number?: string | null;
+            /** Bank Account */
+            bank_account?: string | null;
+            /** Bank Ifsc */
+            bank_ifsc?: string | null;
+        };
+        /**
          * EmployeeStatus
          * @description Matches the CHECK on `employees.status` (FR-EMP-04).
          * @enum {string}
@@ -756,6 +825,11 @@ export interface components {
             /** Email */
             email: string;
         };
+        /**
+         * Gender
+         * @enum {string}
+         */
+        Gender: "female" | "male" | "other" | "prefer_not_to_say";
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1108,6 +1182,12 @@ export interface components {
          * @enum {string}
          */
         Scope: "own" | "team" | "org" | "platform";
+        /**
+         * SensitiveField
+         * @description The Restricted fields of `employee_sensitive` (DATABASE §5.3), by API name.
+         * @enum {string}
+         */
+        SensitiveField: "date_of_birth" | "gender" | "personal_address" | "emergency_contact" | "pan" | "uan" | "esi_number" | "bank_account" | "bank_ifsc";
         /**
          * TenantSort
          * @enum {string}
@@ -2296,6 +2376,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_sensitive_api_v1_employees__employee_id__sensitive_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeSensitiveValues"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeSensitiveSummary"];
                 };
             };
             /** @description Validation Error */

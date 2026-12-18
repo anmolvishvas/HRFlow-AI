@@ -1559,6 +1559,65 @@
         "x-permission": "employees.employee.create"
       }
     },
+    "/employees/{employee_id}/sensitive": {
+      "patch": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Update Sensitive",
+        "operationId": "update_sensitive_api_v1_employees__employee_id__sensitive_patch",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Employee Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeSensitiveValues"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeSensitiveSummary"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.sensitive.manage"
+      }
+    },
     "/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -2014,6 +2073,16 @@
             ],
             "title": "Probation End Date"
           },
+          "sensitive": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmployeeSensitiveValues"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invite": {
             "type": "boolean",
             "title": "Invite",
@@ -2034,7 +2103,7 @@
           "date_of_joining"
         ],
         "title": "CreateEmployeeRequest",
-        "description": "FR-EMP-03 identity and job fields. Restricted fields are set separately."
+        "description": "FR-EMP-03 identity, job and, optionally, Restricted fields."
       },
       "CreateLocationRequest": {
         "properties": {
@@ -2185,6 +2254,35 @@
           "updated_at"
         ],
         "title": "Designation"
+      },
+      "EmergencyContact": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "relation": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Relation"
+          },
+          "phone": {
+            "type": "string",
+            "title": "Phone",
+            "description": "E.164, such as +919876543210"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "relation",
+          "phone"
+        ],
+        "title": "EmergencyContact"
       },
       "Employee": {
         "properties": {
@@ -2353,6 +2451,184 @@
         "title": "Employee",
         "description": "The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."
       },
+      "EmployeeSensitiveSummary": {
+        "properties": {
+          "pan_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan Hint"
+          },
+          "uan_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uan Hint"
+          },
+          "esi_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Esi Hint"
+          },
+          "bank_account_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account Hint"
+          },
+          "recorded": {
+            "items": {
+              "$ref": "#/components/schemas/SensitiveField"
+            },
+            "type": "array",
+            "title": "Recorded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "pan_hint",
+          "uan_hint",
+          "esi_hint",
+          "bank_account_hint",
+          "recorded"
+        ],
+        "title": "EmployeeSensitiveSummary",
+        "description": "What HR sees without revealing: the hints and which fields have a value."
+      },
+      "EmployeeSensitiveValues": {
+        "properties": {
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          },
+          "gender": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Gender"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "personal_address": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Address"
+          },
+          "emergency_contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmergencyContact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Such as ABCDE1234F"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pan"
+          },
+          "uan": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "12 digits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uan"
+          },
+          "esi_number": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "10 digits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Esi Number"
+          },
+          "bank_account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "9 to 18 digits"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Account"
+          },
+          "bank_ifsc": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Such as HDFC0001234"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bank Ifsc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EmployeeSensitiveValues",
+        "description": "Restricted fields (FR-EMP-03, NFR-SEC-05). Fields left out keep their value;\n`null` clears one. Values are encrypted before they are stored."
+      },
       "EmployeeStatus": {
         "type": "string",
         "enum": [
@@ -2389,6 +2665,16 @@
           "email"
         ],
         "title": "ForgotPasswordRequest"
+      },
+      "Gender": {
+        "type": "string",
+        "enum": [
+          "female",
+          "male",
+          "other",
+          "prefer_not_to_say"
+        ],
+        "title": "Gender"
       },
       "HTTPValidationError": {
         "properties": {
@@ -3195,6 +3481,22 @@
           "platform"
         ],
         "title": "Scope"
+      },
+      "SensitiveField": {
+        "type": "string",
+        "enum": [
+          "date_of_birth",
+          "gender",
+          "personal_address",
+          "emergency_contact",
+          "pan",
+          "uan",
+          "esi_number",
+          "bank_account",
+          "bank_ifsc"
+        ],
+        "title": "SensitiveField",
+        "description": "The Restricted fields of `employee_sensitive` (DATABASE §5.3), by API name."
       },
       "TenantSort": {
         "type": "string",

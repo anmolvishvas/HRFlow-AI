@@ -6,7 +6,14 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 from app.core.email import EMAIL_PATTERN
 
@@ -54,8 +61,100 @@ Phone = Annotated[
 ]
 
 
+class Gender(StrEnum):
+    FEMALE = "female"
+    MALE = "male"
+    OTHER = "other"
+    PREFER_NOT_TO_SAY = "prefer_not_to_say"
+
+
+def _upper_compact(value: object) -> object:
+    # "abcde 1234 f" -> "ABCDE1234F": identifiers are typed with spaces and in lower case.
+    return "".join(value.split()).upper() if isinstance(value, str) else value
+
+
+def _strip(value: str) -> str:
+    stripped = value.strip()
+    if not stripped:
+        raise ValueError("Enter a value.")
+    return stripped
+
+
+# Formats (API-23): PAN is 5 letters, 4 digits, 1 letter; UAN 12 digits; the ESI
+# insurance number 10 digits; a bank account 9 to 18 digits; IFSC 4 letters, 0, then
+# 6 letters or digits.
+Compact = BeforeValidator(_upper_compact)
+Pan = Annotated[
+    str, Compact, Field(pattern=r"^[A-Z]{5}[0-9]{4}[A-Z]$", description="Such as ABCDE1234F")
+]
+Uan = Annotated[str, Compact, Field(pattern=r"^[0-9]{12}$", description="12 digits")]
+EsiNumber = Annotated[str, Compact, Field(pattern=r"^[0-9]{10}$", description="10 digits")]
+BankAccount = Annotated[str, Compact, Field(pattern=r"^[0-9]{9,18}$", description="9 to 18 digits")]
+Ifsc = Annotated[
+    str, Compact, Field(pattern=r"^[A-Z]{4}0[A-Z0-9]{6}$", description="Such as HDFC0001234")
+]
+Address = Annotated[str, AfterValidator(_strip), Field(min_length=1, max_length=500)]
+EARLIEST_DATE_OF_BIRTH = date(1900, 1, 1)
+
+
+class EmergencyContact(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: PersonName
+    relation: Annotated[str, AfterValidator(_clean_text), Field(min_length=1, max_length=50)]
+    phone: Phone
+
+
+class SensitiveField(StrEnum):
+    """The Restricted fields of `employee_sensitive` (DATABASE §5.3), by API name."""
+
+    DATE_OF_BIRTH = "date_of_birth"
+    GENDER = "gender"
+    PERSONAL_ADDRESS = "personal_address"
+    EMERGENCY_CONTACT = "emergency_contact"
+    PAN = "pan"
+    UAN = "uan"
+    ESI_NUMBER = "esi_number"
+    BANK_ACCOUNT = "bank_account"
+    BANK_IFSC = "bank_ifsc"
+
+
+class EmployeeSensitiveValues(BaseModel):
+    """Restricted fields (FR-EMP-03, NFR-SEC-05). Fields left out keep their value;
+    `null` clears one. Values are encrypted before they are stored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    date_of_birth: date | None = None
+    gender: Gender | None = None
+    personal_address: Address | None = None
+    emergency_contact: EmergencyContact | None = None
+    pan: Pan | None = None
+    uan: Uan | None = None
+    esi_number: EsiNumber | None = None
+    bank_account: BankAccount | None = None
+    bank_ifsc: Ifsc | None = None
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def _plausible_birth_date(cls, value: date | None) -> date | None:
+        if value is not None and value < EARLIEST_DATE_OF_BIRTH:
+            raise ValueError("Enter a date of birth after 1900.")
+        return value
+
+
+class EmployeeSensitiveSummary(BaseModel):
+    """What HR sees without revealing: the hints and which fields have a value."""
+
+    pan_hint: str | None
+    uan_hint: str | None
+    esi_hint: str | None
+    bank_account_hint: str | None
+    recorded: list[SensitiveField]
+
+
 class CreateEmployeeRequest(BaseModel):
-    """FR-EMP-03 identity and job fields. Restricted fields are set separately."""
+    """FR-EMP-03 identity, job and, optionally, Restricted fields."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +170,7 @@ class CreateEmployeeRequest(BaseModel):
     employment_type: EmploymentType
     date_of_joining: date
     probation_end_date: date | None = None
+    sensitive: EmployeeSensitiveValues | None = None
     invite: bool = Field(
         default=False,
         description="Also create a login with the Employee role and email an invite",
