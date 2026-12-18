@@ -55,7 +55,7 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 
 > **Upgrading from Phase 1:** the database roles are created only on a fresh volume, and `.env.example` gained new variables. Run `make db-reset`, replace `.env` with a new copy of `.env.example`, then `make dev`. This deletes local data (there is none yet).
 
-> **Upgrading to Phase 4:** tenants now get default settings when they are created. A tenant created on an older local database has none (its settings answer 404): run `make db-reset`, then `make dev` and `make seed`.
+> **Upgrading to Phase 4:** tenants now get default settings when they are created. A tenant created on an older local database has none (its settings answer 404): run `make db-reset`, then `make dev` and `make seed`. Copy the two `FIELD_ENCRYPTION_*` lines from `.env.example` into your `.env`: the API no longer starts without them.
 
 | URL | What |
 |---|---|
@@ -117,6 +117,8 @@ All variables are listed in [`.env.example`](.env.example) (names and local plac
 | `REFRESH_TOKEN_TTL_DAYS` | no | Refresh-token lifetime in days, default 7 |
 | `INVITE_TOKEN_TTL_HOURS` | no | Invite link lifetime in hours, default 72 (1 to 168) |
 | `RESET_TOKEN_TTL_MIN` | no | Password-reset link lifetime in minutes, default 30 (5 to 120) |
+| `FIELD_ENCRYPTION_KEYS` | yes | Keys for Restricted fields: `id:base64key` entries separated by commas, each 32 random bytes (`echo "1:$(openssl rand -base64 32)"`). Keep a backup apart from the database: data encrypted with a lost key cannot be read |
+| `FIELD_ENCRYPTION_ACTIVE_KEY_ID` | yes | The key ID new values are encrypted with (1 to 255) |
 | `SMTP_HOST`, `SMTP_PORT` | yes | SMTP relay (Mailpit locally: `localhost`, `1025`) |
 | `SMTP_SECURITY` | no | `starttls` (default), `tls`, or `none` (Mailpit; refused in staging and production) |
 | `SMTP_USERNAME`, `SMTP_PASSWORD` | no | SMTP login, if the relay needs one |

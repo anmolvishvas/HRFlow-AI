@@ -10,6 +10,8 @@ REQUIRED = {
     "DATABASE_PLATFORM_URL": "postgresql+psycopg://platform:pass@localhost:5432/db",
     "REDIS_URL": "redis://localhost:6379/0",
     "JWT_SECRET": "unit-test-secret-that-is-at-least-32-bytes",
+    "FIELD_ENCRYPTION_KEYS": "1:dW5pdC10ZXN0LWZpZWxkLWtleS1ub3QtcmVhbC0xMjM=",
+    "FIELD_ENCRYPTION_ACTIVE_KEY_ID": "1",
     "SMTP_HOST": "localhost",
     "SMTP_PORT": "1025",
     "EMAIL_FROM": "HRFlow AI <no-reply@example.test>",
@@ -67,8 +69,9 @@ def test_rejects_short_jwt_secret(clean_env: pytest.MonkeyPatch) -> None:
     for name, value in REQUIRED.items():
         clean_env.setenv(name, value)
     clean_env.setenv("JWT_SECRET", "x" * 31)
-    with pytest.raises(ValidationError, match="at least 32 bytes"):
+    with pytest.raises(ValidationError, match="at least 32 bytes") as raised:
         Settings(_env_file=None)
+    assert "x" * 31 not in str(raised.value)
 
 
 def test_jwt_secret_is_hidden_from_repr(clean_env: pytest.MonkeyPatch) -> None:
@@ -127,3 +130,20 @@ def test_invite_links_last_72_hours_by_default_and_at_most_a_week(
     clean_env.setenv("INVITE_TOKEN_TTL_HOURS", "169")
     with pytest.raises(ValidationError, match="invite_token_ttl_hours"):
         Settings(_env_file=None)
+
+
+def test_field_encryption_keys_are_checked_and_hidden(clean_env: pytest.MonkeyPatch) -> None:
+    for name, value in REQUIRED.items():
+        clean_env.setenv(name, value)
+    settings = Settings(_env_file=None)
+    assert settings.field_encryption_key_map[1] == b"unit-test-field-key-not-real-123"
+    assert REQUIRED["FIELD_ENCRYPTION_KEYS"] not in repr(settings)
+
+    clean_env.setenv("FIELD_ENCRYPTION_ACTIVE_KEY_ID", "2")
+    with pytest.raises(ValidationError, match="must name a key"):
+        Settings(_env_file=None)
+
+    clean_env.setenv("FIELD_ENCRYPTION_KEYS", "1:c2hvcnQ=")
+    with pytest.raises(ValidationError, match="a key is 32 bytes") as raised:
+        Settings(_env_file=None)
+    assert "c2hvcnQ=" not in str(raised.value)
