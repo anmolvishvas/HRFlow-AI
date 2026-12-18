@@ -27,6 +27,7 @@ from app.core.permissions import (
     EMPLOYEES_DIRECTORY_READ_INACTIVE,
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_EMPLOYEE_READ,
+    EMPLOYEES_EMPLOYEE_UPDATE,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_READ,
     EMPLOYEES_SENSITIVE_REVEAL,
@@ -55,6 +56,7 @@ from app.modules.employees.schemas import (
     EmployeeView,
     RevealedValue,
     SensitiveField,
+    UpdateEmployeeRequest,
 )
 from app.modules.organisation import service as organisation_service
 
@@ -67,6 +69,20 @@ MANAGER_UNAVAILABLE = "Choose a current employee as the manager."
 PROBATION_BEFORE_JOINING = "The probation end date cannot be before the joining date."
 BORN_AFTER_JOINING = "The date of birth must be before the joining date."
 NOT_RECORDED = "This field has no value for this employee."
+STALE_EMPLOYEE = "This employee was changed by someone else. Reload and try again."
+EXITED_UNCHANGEABLE = "An exited employee's record cannot be changed."
+OWN_MANAGER = "An employee cannot be their own manager."
+MANAGER_CYCLE = "This person reports to the employee, so they cannot be their manager."
+JOB_FIELDS = frozenset(
+    {"department_id", "designation_id", "location_id", "manager_id", "employment_type"}
+)
+JOB_CHANGE_DETAIL = {
+    "change_reason": "Choose why the job changed.",
+    "effective_from": "Enter the date the job change takes effect.",
+}
+NO_JOB_CHANGE = "Only give this with a change to a job field."
+BEFORE_LATEST_CHANGE = "The date cannot be before the employee's latest job change."
+EFFECTIVE_IN_FUTURE = "The date cannot be after today, or after the joining date if that is later."
 HINT_LENGTH = 4
 TAKEN = {
     "employee_code": "An employee with this code already exists.",
@@ -342,6 +358,163 @@ async def reveal_sensitive(
         else plaintext
     )
     return RevealedValue(field=field, value=value)
+
+
+def _changed_values(current: Employee, body: UpdateEmployeeRequest) -> dict[str, object]:
+    """The fields sent whose value differs from the stored one."""
+    sent = body.model_dump(include=body.model_fields_set & repository.UPDATABLE_COLUMNS)
+    return {field: value for field, value in sent.items() if getattr(current, field) != value}
+
+
+async def _job_change_errors(
+    session: AsyncSession,
+    principal: Principal,
+    current: Employee,
+    body: UpdateEmployeeRequest,
+    *,
+    job_changed: bool,
+    now: datetime,
+) -> list[FieldError]:
+    """`change_reason` and `effective_from` come with a job change and only then. The
+    date is not before the latest history entry, nor after today in the organisation's
+    timezone (or the joining date, if later)."""
+    given = {"change_reason": body.change_reason, "effective_from": body.effective_from}
+    if not job_changed:
+        return [
+            FieldError(field, "no_job_change", NO_JOB_CHANGE)
+            for field, value in given.items()
+            if value is not None
+        ]
+    errors = [
+        FieldError(field, "required", JOB_CHANGE_DETAIL[field])
+        for field, value in given.items()
+        if value is None
+    ]
+    effective = body.effective_from
+    if effective is None:
+        return errors
+    latest = await repository.latest_job_change(session, principal.organisation_id, current.id)
+    today = await organisation_service.local_date(session, now)
+    if latest is not None and effective < latest:
+        errors.append(FieldError("effective_from", "before_latest_change", BEFORE_LATEST_CHANGE))
+    elif effective > max(today, current.date_of_joining):
+        errors.append(FieldError("effective_from", "in_future", EFFECTIVE_IN_FUTURE))
+    return errors
+
+
+async def _update_errors(
+    session: AsyncSession,
+    principal: Principal,
+    current: Employee,
+    body: UpdateEmployeeRequest,
+    changed: dict[str, object],
+    *,
+    now: datetime,
+) -> list[FieldError]:
+    organisation_id = principal.organisation_id
+    after = current.model_copy(update=changed)
+    errors = [
+        FieldError(field, "not_found", STRUCTURE_UNAVAILABLE[field])
+        for field in await organisation_service.inactive_structure(
+            session,
+            organisation_id,
+            department_id=after.department_id,
+            designation_id=after.designation_id,
+            location_id=after.location_id,
+        )
+        if field in changed  # a structure row deleted since stays until it is changed
+    ]
+    manager = after.manager_id
+    if "manager_id" in changed and manager is not None:
+        # FR-EMP-05: not themselves, nor anyone below them in the reporting line.
+        status = await repository.manager_status(session, organisation_id, manager)
+        if manager == current.id:
+            errors.append(FieldError("manager_id", "own_manager", OWN_MANAGER))
+        elif status is None or status == EmployeeStatus.EXITED:
+            errors.append(FieldError("manager_id", "not_found", MANAGER_UNAVAILABLE))
+        elif await repository.reports_to(session, organisation_id, manager, current.id):
+            errors.append(FieldError("manager_id", "cycle", MANAGER_CYCLE))
+    probation = after.probation_end_date
+    if "probation_end_date" in changed and probation and probation < after.date_of_joining:
+        errors.append(FieldError("probation_end_date", "before_joining", PROBATION_BEFORE_JOINING))
+    job_changed = not JOB_FIELDS.isdisjoint(changed)
+    errors.extend(
+        await _job_change_errors(
+            session, principal, current, body, job_changed=job_changed, now=now
+        )
+    )
+    return errors
+
+
+async def update_employee(
+    deps: EmployeesDeps,
+    principal: Principal,
+    employee_id: uuid.UUID,
+    body: UpdateEmployeeRequest,
+    *,
+    now: datetime,
+) -> Employee:
+    """Change personal and job fields (FR-EMP-03, FR-EMP-05; API §5.2, API-27).
+
+    A stale `version` or an exited employee is 409. A change to a job field
+    appends a job history entry with `change_reason`, effective on
+    `effective_from`, which is not before the latest entry and not after today
+    in the organisation's timezone (or the joining date, if later). A manager
+    who is the employee or reports to them is 422 `own_manager` or `cycle`.
+    Audited with old and new values. Sending only current values changes nothing.
+    """
+    require(principal.roles, EMPLOYEES_EMPLOYEE_UPDATE, Scope.ORG)
+    organisation_id = principal.organisation_id
+    async with deps.db.transaction(principal.tenant_context) as session:
+        row = await repository.employee(session, organisation_id, employee_id)
+        if row is None:
+            raise NotFound
+        if row["version"] != body.version:
+            raise Conflict(STALE_EMPLOYEE)
+        if row["status"] == EmployeeStatus.EXITED:
+            raise Conflict(EXITED_UNCHANGEABLE)
+        current = Employee.model_validate(row)
+        changed = _changed_values(current, body)
+        errors = await _update_errors(session, principal, current, body, changed, now=now)
+        if errors:
+            raise ValidationError(*errors)
+        if not changed:
+            return current  # API §2.4: nothing to change
+        updated = await repository.update_employee(
+            session,
+            organisation_id,
+            employee_id,
+            changed,
+            version=body.version,
+            actor=principal.user_id,
+        )
+        if updated is None:
+            raise Conflict(STALE_EMPLOYEE)
+        audit_changes = audit.summarise_changes(
+            {field: getattr(current, field) for field in changed}, changed
+        )
+        if body.change_reason is not None and body.effective_from is not None:
+            await repository.insert_job_history(
+                session,
+                organisation_id,
+                updated,
+                effective_from=body.effective_from,
+                change_reason=body.change_reason.value,
+                actor=principal.user_id,
+            )
+            audit_changes["job_change"] = {
+                "change_reason": body.change_reason.value,
+                "effective_from": body.effective_from.isoformat(),
+            }
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="employees.employee.update",
+            entity_type="employee",
+            entity_id=employee_id,
+            changes=audit_changes,
+        )
+        return Employee.model_validate(updated)
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})

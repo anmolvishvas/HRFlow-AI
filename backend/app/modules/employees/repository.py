@@ -157,6 +157,77 @@ async def insert_job_history(
     )
 
 
+# The columns `update_employee` may set.
+UPDATABLE_COLUMNS = frozenset(
+    {
+        "first_name",
+        "last_name",
+        "phone",
+        "probation_end_date",
+        "department_id",
+        "designation_id",
+        "location_id",
+        "manager_id",
+        "employment_type",
+    }
+)
+
+
+async def update_employee(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    values: Mapping[str, object],
+    *,
+    version: int,
+    actor: uuid.UUID,
+) -> dict[str, object] | None:
+    """Set the given columns and bump `version` if it is still `version`; None if not."""
+    unknown = set(values) - UPDATABLE_COLUMNS
+    if unknown or not values:
+        raise ValueError(f"Not updatable in employees: {sorted(unknown)}")
+    assignments = ", ".join(f"{name} = :{name}" for name in sorted(values))
+    row = (
+        (
+            await session.execute(
+                text(f"""
+                    UPDATE employees
+                    SET {assignments}, version = version + 1, updated_by = :actor
+                    WHERE organisation_id = :organisation_id AND id = :id
+                      AND version = :version
+                    RETURNING {RETURNED}
+                """),  # noqa: S608 - column names checked against UPDATABLE_COLUMNS
+                {
+                    **values,
+                    "organisation_id": organisation_id,
+                    "id": employee_id,
+                    "version": version,
+                    "actor": actor,
+                },
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return dict(row) if row is not None else None
+
+
+async def latest_job_change(
+    session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
+) -> date | None:
+    """The `effective_from` of the employee's latest job history entry."""
+    latest: date | None = (
+        await session.execute(
+            text("""
+                SELECT max(effective_from) FROM employee_job_history
+                WHERE organisation_id = :organisation_id AND employee_id = :employee_id
+            """),
+            {"organisation_id": organisation_id, "employee_id": employee_id},
+        )
+    ).scalar_one()
+    return latest
+
+
 # API field name -> (encrypted column, hint column or None) in `employee_sensitive`.
 SENSITIVE_COLUMNS: Mapping[str, tuple[str, str | None]] = {
     "date_of_birth": ("date_of_birth_enc", None),

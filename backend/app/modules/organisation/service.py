@@ -8,6 +8,8 @@ same row but are served by the AI administration endpoints (API §6.1).
 
 import uuid
 from dataclasses import dataclass
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -272,6 +274,14 @@ async def delete_structure(
             entity_type=kind.entity,
             entity_id=str(row_id),
         )
+
+
+async def local_date(session: AsyncSession, now: datetime) -> date:
+    """Today's date in the organisation's timezone (FR-EMP-01).
+
+    Runs in the caller's transaction (used by `employees`, API-27).
+    """
+    return now.astimezone(ZoneInfo((await _current(session)).timezone)).date()
 
 
 async def inactive_structure(
