@@ -19,6 +19,7 @@ from app.core.routing import (
     only_query_params,
 )
 from app.modules.auth.service import AuthDeps
+from app.modules.organisation.service import OrganisationDeps
 from app.modules.platform import service
 from app.modules.platform.schemas import (
     CreateTenantRequest,
@@ -43,6 +44,7 @@ def _deps(request: Request) -> PlatformDeps:
             settings=state.settings,
             queue=state.queue,
         ),
+        organisation=OrganisationDeps(db=state.db),
     )
 
 

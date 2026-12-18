@@ -11,6 +11,8 @@ from sqlalchemy import text
 
 from app.core.config import AppEnv
 from app.core.db import PlatformDatabase
+from app.modules.organisation import service as organisation_service
+from app.modules.organisation.service import OrganisationDeps
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,23 +43,34 @@ def ensure_seed_allowed(app_env: AppEnv) -> None:
         raise SeedNotAllowed("Demo data is never loaded in production")
 
 
-async def seed_demo_organisations(platform_db: PlatformDatabase) -> SeedSummary:
-    """Create the demo organisations that do not exist yet. Safe to run repeatedly.
+async def seed_demo_organisations(
+    platform_db: PlatformDatabase, organisation: OrganisationDeps
+) -> SeedSummary:
+    """Create the demo organisations that do not exist yet, each with the tenant
+    default settings. Safe to run repeatedly.
 
     Organisations are created with the platform role, as the Super Admin
-    service will create them (DATABASE §8.1).
+    service creates them (DATABASE §8.1). Defaults are also added to a demo
+    organisation seeded before they existed.
     """
     created = 0
     async with platform_db.transaction() as session:
-        for organisation in DEMO_ORGANISATIONS:
+        for demo in DEMO_ORGANISATIONS:
             result = await session.execute(
                 text("""
                     INSERT INTO organisations (name, slug) VALUES (:name, :slug)
                     ON CONFLICT (slug) DO NOTHING
                     RETURNING id
                 """),
-                {"name": organisation.name, "slug": organisation.slug},
+                {"name": demo.name, "slug": demo.slug},
             )
             if result.scalar_one_or_none() is not None:
                 created += 1
+        ids = await session.execute(
+            text("SELECT id FROM organisations WHERE slug = ANY(:slugs)"),
+            {"slugs": [demo.slug for demo in DEMO_ORGANISATIONS]},
+        )
+        organisation_ids = list(ids.scalars())
+    for organisation_id in organisation_ids:
+        await organisation_service.create_defaults(organisation, organisation_id)
     return SeedSummary(created=created, existing=len(DEMO_ORGANISATIONS) - created)

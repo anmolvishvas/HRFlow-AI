@@ -5,10 +5,11 @@ only (name, status, user counts), never tenant employee data (PRD §4). Every
 change is audited as a platform event, with no organisation.
 
 Creating a tenant spans two roles: the organisation is written by the platform
-role, then its first Org Admin is invited through the auth module, in the new
-organisation's tenant context. If the invite fails, the new and still empty
-organisation is deleted again, so no tenant is left without an Org Admin
-(DB-15).
+role, then its default settings are created through the organisation module and
+its first Org Admin is invited through the auth module, both in the new
+organisation's tenant context. If either fails, what was created is removed and
+the organisation is deleted again, so no tenant is left without settings or an
+Org Admin (DB-15).
 """
 
 import uuid
@@ -24,6 +25,8 @@ from app.core.permissions import PLATFORM_TENANT_MANAGE, Scope, require
 from app.core.routing import Page
 from app.modules.auth import service as auth_service
 from app.modules.auth.service import AuthDeps
+from app.modules.organisation import service as organisation_service
+from app.modules.organisation.service import OrganisationDeps
 from app.modules.platform import repository
 from app.modules.platform.repository import TenantRow
 from app.modules.platform.schemas import (
@@ -42,6 +45,7 @@ ADMIN_EMAIL_TAKEN = "This email address already has an account and cannot be the
 class PlatformDeps:
     platform_db: PlatformDatabase
     auth: AuthDeps
+    organisation: OrganisationDeps
 
 
 def _actor(principal: PlatformPrincipal) -> AuditActor:
@@ -105,11 +109,13 @@ async def create_tenant(
         raise Conflict(SLUG_TAKEN)
 
     try:
+        await organisation_service.create_defaults(deps.organisation, organisation_id)
         await auth_service.invite_first_org_admin(
             deps.auth, organisation_id, body.admin_email, now=now
         )
     except Exception:
-        # DB-15: the invite's transaction rolled back, so the organisation is empty.
+        # DB-15: the failed step rolled back; remove the defaults, then the organisation.
+        await organisation_service.discard_defaults(deps.organisation, organisation_id)
         async with deps.platform_db.transaction() as session:
             await repository.delete_organisation(session, organisation_id)
         raise
