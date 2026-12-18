@@ -66,6 +66,8 @@ ORGANISATION_STRUCTURE_MANAGE = _permission("organisation.structure.manage", Sco
 EMPLOYEES_EMPLOYEE_CREATE = _permission("employees.employee.create", Scope.ORG)
 # PRD §14 "Employee record: job and personal" (HR full); API §5.2, FR-EMP-05.
 EMPLOYEES_EMPLOYEE_UPDATE = _permission("employees.employee.update", Scope.ORG)
+# FR-EMP-07: an employee changes their own phone and emergency contact directly (API-28).
+EMPLOYEES_CONTACT_UPDATE = _permission("employees.contact.update", Scope.OWN)
 # PRD §14 "Employee directory (non-sensitive)": every role. The Employee role sees only
 # active and notice employees (API §5.2); `read_inactive` adds onboarding and exited.
 EMPLOYEES_DIRECTORY_READ = _permission("employees.directory.read", Scope.ORG)
@@ -98,6 +100,7 @@ PERMISSIONS: Mapping[str, Permission] = {
         EMPLOYEES_EMPLOYEE_READ,
         EMPLOYEES_EMPLOYEE_CREATE,
         EMPLOYEES_EMPLOYEE_UPDATE,
+        EMPLOYEES_CONTACT_UPDATE,
         EMPLOYEES_SENSITIVE_READ,
         EMPLOYEES_SENSITIVE_REVEAL,
         EMPLOYEES_SENSITIVE_MANAGE,
@@ -158,6 +161,7 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         EMPLOYEES_EMPLOYEE_READ: _OWN,
         EMPLOYEES_SENSITIVE_READ: _OWN,
         EMPLOYEES_SENSITIVE_REVEAL: _OWN,
+        EMPLOYEES_CONTACT_UPDATE: _OWN,
         JOBS_JOB_READ: _OWN,
     },
 }

@@ -1855,7 +1855,30 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Employee"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EmployeeHRView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeSelfView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeProfileView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "view",
+                    "mapping": {
+                      "hr": "#/components/schemas/EmployeeHRView",
+                      "self": "#/components/schemas/EmployeeSelfView",
+                      "profile": "#/components/schemas/EmployeeProfileView",
+                      "directory": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  },
+                  "title": "Response Update Employee Api V1 Employees  Employee Id  Patch"
                 }
               }
             }
@@ -4792,6 +4815,16 @@
               }
             ]
           },
+          "emergency_contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmergencyContact-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "change_reason": {
             "anyOf": [
               {
@@ -4821,7 +4854,7 @@
           "version"
         ],
         "title": "UpdateEmployeeRequest",
-        "description": "HR changes to personal and job fields (API §5.2, API-27). Fields left out keep\ntheir value. A job change needs `change_reason` and `effective_from`."
+        "description": "Changes to personal and job fields (API §5.2, API-27, API-28). Fields left out\nkeep their value. A job change needs `change_reason` and `effective_from`. The\nemployee may send only `phone` and `emergency_contact` for their own record."
       },
       "UpdateLocationRequest": {
         "properties": {

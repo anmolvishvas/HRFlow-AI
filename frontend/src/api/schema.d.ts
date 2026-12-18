@@ -1567,8 +1567,9 @@ export interface components {
         };
         /**
          * UpdateEmployeeRequest
-         * @description HR changes to personal and job fields (API §5.2, API-27). Fields left out keep
-         *     their value. A job change needs `change_reason` and `effective_from`.
+         * @description Changes to personal and job fields (API §5.2, API-27, API-28). Fields left out
+         *     keep their value. A job change needs `change_reason` and `effective_from`. The
+         *     employee may send only `phone` and `emergency_contact` for their own record.
          */
         UpdateEmployeeRequest: {
             /** Version */
@@ -1590,6 +1591,7 @@ export interface components {
             /** Manager Id */
             manager_id?: string | null;
             employment_type?: components["schemas"]["EmploymentType"] | null;
+            emergency_contact?: components["schemas"]["EmergencyContact-Input"] | null;
             change_reason?: components["schemas"]["JobChangeReason"] | null;
             /** Effective From */
             effective_from?: string | null;
@@ -2813,7 +2815,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Employee"];
+                    "application/json": components["schemas"]["EmployeeHRView"] | components["schemas"]["EmployeeSelfView"] | components["schemas"]["EmployeeProfileView"] | components["schemas"]["EmployeeDirectoryView"];
                 };
             };
             /** @description Validation Error */

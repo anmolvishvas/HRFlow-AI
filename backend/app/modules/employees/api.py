@@ -127,7 +127,7 @@ async def update_employee(
     body: UpdateEmployeeRequest,
     request: Request,
     principal: CurrentUser,
-) -> Employee:
+) -> EmployeeView:
     return await service.update_employee(
         _deps(request), principal, employee_id, body, now=datetime.now(UTC)
     )
