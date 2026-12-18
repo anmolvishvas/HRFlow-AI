@@ -84,8 +84,23 @@ def test_the_directory_lists_directory_fields_sorted_by_name(
     assert (body["page"], body["page_size"], body["total"]) == (1, 25, 4)
     items = body["items"]
     assert isinstance(items, list)
-    assert all(set(item) == DIRECTORY for item in items)  # HR too: no hints, no phone
+    # HR too: no hints, no phone; the manager's name is added for lists (API-32).
+    assert all(set(item) == DIRECTORY | {"manager_name"} for item in items)
     assert names(people, people.hr_token) == ["Asha Patel", "dev Rao", "Meera Shah", "Zubin Mehta"]
+
+
+def test_each_row_carries_its_managers_name(people: People, team: dict[str, str]) -> None:
+    items = page(people, people.token("employee"))["items"]
+    assert isinstance(items, list)
+
+    managers = {f"{item['first_name']} {item['last_name']}": item["manager_name"] for item in items}
+
+    assert managers == {
+        "Asha Patel": None,
+        "Meera Shah": "Asha Patel",
+        "Zubin Mehta": None,
+        "dev Rao": None,
+    }
 
 
 @pytest.mark.parametrize(

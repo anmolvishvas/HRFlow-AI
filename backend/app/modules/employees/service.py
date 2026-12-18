@@ -49,6 +49,7 @@ from app.modules.employees.schemas import (
     CreateEmployeeRequest,
     EmergencyContact,
     Employee,
+    EmployeeDirectoryItem,
     EmployeeDirectoryView,
     EmployeeHRView,
     EmployeeProfileView,
@@ -878,7 +879,7 @@ async def list_directory(
     sort: EmployeeSort,
     page: int,
     page_size: int,
-) -> Page[EmployeeDirectoryView]:
+) -> Page[EmployeeDirectoryItem]:
     """The employee directory (FR-EMP-08; API-25): directory fields only, for every
     role. `search` matches the full name, code or work email, ignoring case."""
     require(principal.roles, EMPLOYEES_DIRECTORY_READ, Scope.ORG)
@@ -902,5 +903,5 @@ async def list_directory(
             limit=page_size,
             offset=(page - 1) * page_size,
         )
-    items = [EmployeeDirectoryView.model_validate(row) for row in rows]
+    items = [EmployeeDirectoryItem.model_validate(row) for row in rows]
     return Page(items=items, page=page, page_size=page_size, total=total)

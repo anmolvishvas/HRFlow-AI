@@ -517,7 +517,10 @@ async def reports_to(
 
 DIRECTORY_COLUMNS = """
     id, employee_code, first_name, last_name, work_email::text AS work_email, department_id,
-    designation_id, location_id, manager_id, employment_type, status
+    designation_id, location_id, manager_id, employment_type, status,
+    (SELECT concat_ws(' ', m.first_name, m.last_name) FROM employees m
+     WHERE m.organisation_id = employees.organisation_id AND m.id = employees.manager_id)
+        AS manager_name
 """
 # API sort value -> ORDER BY fragment; `id` last keeps pages stable.
 DIRECTORY_SORTS: Mapping[str, str] = {
