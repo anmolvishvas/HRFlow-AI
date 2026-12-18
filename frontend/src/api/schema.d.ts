@@ -489,6 +489,23 @@ export interface paths {
         patch: operations["update_employee_api_v1_employees__employee_id__patch"];
         trace?: never;
     };
+    "/employees/{employee_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Status */
+        post: operations["change_status_api_v1_employees__employee_id__status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{employee_id}/sensitive": {
         parameters: {
             query?: never;
@@ -1492,6 +1509,23 @@ export interface components {
          * @enum {string}
          */
         SensitiveField: "date_of_birth" | "gender" | "personal_address" | "emergency_contact" | "pan" | "uan" | "esi_number" | "bank_account" | "bank_ifsc";
+        /**
+         * StatusChangeRequest
+         * @description A lifecycle transition (FR-EMP-04, H1; API-29). `onboarding` is only set on create.
+         */
+        StatusChangeRequest: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "notice" | "exited";
+            /** Exit Date */
+            exit_date?: string | null;
+            /** Exit Reason */
+            exit_reason?: string | null;
+            /** Version */
+            version: number;
+        };
         /**
          * TenantSort
          * @enum {string}
@@ -2806,6 +2840,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["UpdateEmployeeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeHRView"] | components["schemas"]["EmployeeSelfView"] | components["schemas"]["EmployeeProfileView"] | components["schemas"]["EmployeeDirectoryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_status_api_v1_employees__employee_id__status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusChangeRequest"];
             };
         };
         responses: {

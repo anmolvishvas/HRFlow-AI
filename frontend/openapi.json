@@ -1897,6 +1897,88 @@
         "x-permission": "employees.employee.update"
       }
     },
+    "/employees/{employee_id}/status": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Change Status",
+        "operationId": "change_status_api_v1_employees__employee_id__status_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Employee Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChangeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EmployeeHRView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeSelfView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeProfileView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "view",
+                    "mapping": {
+                      "hr": "#/components/schemas/EmployeeHRView",
+                      "self": "#/components/schemas/EmployeeSelfView",
+                      "profile": "#/components/schemas/EmployeeProfileView",
+                      "directory": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  },
+                  "title": "Response Change Status Api V1 Employees  Employee Id  Status Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.status.change"
+      }
+    },
     "/employees/{employee_id}/sensitive": {
       "patch": {
         "tags": [
@@ -4539,6 +4621,57 @@
         ],
         "title": "SensitiveField",
         "description": "The Restricted fields of `employee_sensitive` (DATABASE §5.3), by API name."
+      },
+      "StatusChangeRequest": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "notice",
+              "exited"
+            ],
+            "title": "Status"
+          },
+          "exit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Date"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "status",
+          "version"
+        ],
+        "title": "StatusChangeRequest",
+        "description": "A lifecycle transition (FR-EMP-04, H1; API-29). `onboarding` is only set on create."
       },
       "TenantSort": {
         "type": "string",

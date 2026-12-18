@@ -230,6 +230,19 @@ class UpdateEmployeeRequest(BaseModel):
         return value
 
 
+class StatusChangeRequest(BaseModel):
+    """A lifecycle transition (FR-EMP-04, H1; API-29). `onboarding` is only set on create."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal[EmployeeStatus.ACTIVE, EmployeeStatus.NOTICE, EmployeeStatus.EXITED]
+    exit_date: date | None = None
+    exit_reason: (
+        Annotated[str, AfterValidator(_strip), Field(min_length=1, max_length=500)] | None
+    ) = None
+    version: int = Field(ge=1)
+
+
 class Employee(BaseModel):
     """The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."""
 

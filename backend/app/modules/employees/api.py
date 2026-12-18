@@ -18,6 +18,7 @@ from app.core.permissions import (
     EMPLOYEES_EMPLOYEE_UPDATE,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_REVEAL,
+    EMPLOYEES_STATUS_CHANGE,
 )
 from app.core.routing import (
     API_PREFIX,
@@ -41,6 +42,7 @@ from app.modules.employees.schemas import (
     EmployeeView,
     RevealedValue,
     SensitiveField,
+    StatusChangeRequest,
     UpdateEmployeeRequest,
 )
 from app.modules.employees.service import DirectoryQuery, EmployeesDeps
@@ -129,6 +131,18 @@ async def update_employee(
     principal: CurrentUser,
 ) -> EmployeeView:
     return await service.update_employee(
+        _deps(request), principal, employee_id, body, now=datetime.now(UTC)
+    )
+
+
+@router.post("/{employee_id}/status", openapi_extra=declare(EMPLOYEES_STATUS_CHANGE))
+async def change_status(
+    employee_id: Annotated[uuid.UUID, Path()],
+    body: StatusChangeRequest,
+    request: Request,
+    principal: CurrentUser,
+) -> EmployeeView:
+    return await service.change_status(
         _deps(request), principal, employee_id, body, now=datetime.now(UTC)
     )
 

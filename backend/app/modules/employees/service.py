@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor
-from app.core.auth import Principal
+from app.core.auth import Principal, evict_principal
 from app.core.db import Database
 from app.core.errors import Conflict, FieldError, Forbidden, NotFound, ValidationError
 from app.core.permissions import (
@@ -32,6 +32,7 @@ from app.core.permissions import (
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_READ,
     EMPLOYEES_SENSITIVE_REVEAL,
+    EMPLOYEES_STATUS_CHANGE,
     Role,
     Scope,
     has_permission,
@@ -39,6 +40,7 @@ from app.core.permissions import (
 )
 from app.core.routing import Page
 from app.core.security import FieldCipher, FieldContext
+from app.core.tenancy import TenantContext
 from app.modules.auth import service as auth_service
 from app.modules.auth.service import AuthDeps
 from app.modules.employees import repository
@@ -57,6 +59,7 @@ from app.modules.employees.schemas import (
     EmployeeView,
     RevealedValue,
     SensitiveField,
+    StatusChangeRequest,
     UpdateEmployeeRequest,
 )
 from app.modules.organisation import service as organisation_service
@@ -566,6 +569,136 @@ async def update_employee(
             changes=audit_changes,
         )
         return await _view(session, principal, updated)
+
+
+# FR-EMP-04: onboarding -> active -> notice -> exited, plus an exit without notice
+# and a withdrawn resignation (API-29).
+TRANSITIONS: dict[EmployeeStatus, frozenset[EmployeeStatus]] = {
+    EmployeeStatus.ONBOARDING: frozenset({EmployeeStatus.ACTIVE}),
+    EmployeeStatus.ACTIVE: frozenset({EmployeeStatus.NOTICE, EmployeeStatus.EXITED}),
+    EmployeeStatus.NOTICE: frozenset({EmployeeStatus.ACTIVE, EmployeeStatus.EXITED}),
+    EmployeeStatus.EXITED: frozenset(),
+}
+INVALID_TRANSITION = "An employee cannot move from {old} to {new}."
+OWN_EXIT = "You cannot exit your own employee record."
+EXIT_DETAIL = {
+    "exit_date": "Enter the last working day.",
+    "exit_reason": "Enter why the employee is leaving.",
+}
+NOT_FOR_ACTIVE = "Leave this out when making an employee active."
+ACTIVE_BEFORE_JOINING = "An employee can be made active from their joining date."
+EXIT_BEFORE_JOINING = "The last working day cannot be before the joining date."
+EXIT_IN_PAST = "The planned last working day cannot be in the past."
+EXIT_IN_FUTURE = "An employee can exit on or after their last working day."
+
+
+def _exit_errors(
+    current: Employee,
+    new: EmployeeStatus,
+    exit_date: date | None,
+    exit_reason: str | None,
+    today: date,
+) -> list[FieldError]:
+    """Exit fields for a transition: none for `active`; a last working day and a reason
+    for `notice` (from today) and `exited` (up to today), never before joining."""
+    if new is EmployeeStatus.ACTIVE:
+        errors = [
+            FieldError(field, "not_allowed", NOT_FOR_ACTIVE)
+            for field, value in (("exit_date", exit_date), ("exit_reason", exit_reason))
+            if value is not None
+        ]
+        if current.status is EmployeeStatus.ONBOARDING and current.date_of_joining > today:
+            errors.append(FieldError("status", "before_joining", ACTIVE_BEFORE_JOINING))
+        return errors
+    errors = [
+        FieldError(field, "required", EXIT_DETAIL[field])
+        for field, value in (("exit_date", exit_date), ("exit_reason", exit_reason))
+        if value is None
+    ]
+    if exit_date is None:
+        return errors
+    if exit_date < current.date_of_joining:
+        errors.append(FieldError("exit_date", "before_joining", EXIT_BEFORE_JOINING))
+    elif new is EmployeeStatus.NOTICE and exit_date < today:
+        errors.append(FieldError("exit_date", "in_past", EXIT_IN_PAST))
+    elif new is EmployeeStatus.EXITED and exit_date > today:
+        errors.append(FieldError("exit_date", "in_future", EXIT_IN_FUTURE))
+    return errors
+
+
+async def change_status(
+    deps: EmployeesDeps,
+    principal: Principal,
+    employee_id: uuid.UUID,
+    body: StatusChangeRequest,
+    *,
+    now: datetime,
+) -> EmployeeView:
+    """Move an employee through their lifecycle (FR-EMP-04, H1; API §5.2, API-29).
+
+    Allowed: onboarding -> active, active -> notice or exited, notice -> active
+    (exit fields cleared) or exited; anything else is 409. Notice and exit need a
+    last working day and a reason; from notice, the planned ones are kept if left
+    out. Exiting deactivates the employee's login in the same transaction, and their
+    sessions end at once. Asking for the current status changes nothing (API §2.4).
+    Audited, with the exit reason recorded as "changed".
+    """
+    require(principal.roles, EMPLOYEES_STATUS_CHANGE, Scope.ORG)
+    organisation_id = principal.organisation_id
+    new = EmployeeStatus(body.status)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        row = await repository.employee(session, organisation_id, employee_id)
+        if row is None:
+            raise NotFound
+        current = Employee.model_validate(row)
+        if current.status is new:
+            return await _view(session, principal, row)
+        if current.version != body.version:
+            raise Conflict(STALE_EMPLOYEE)
+        if new not in TRANSITIONS[current.status]:
+            raise Conflict(INVALID_TRANSITION.format(old=current.status, new=new))
+        if new is EmployeeStatus.EXITED and current.user_id == principal.user_id:
+            raise Conflict(OWN_EXIT)
+        keep = current.status is EmployeeStatus.NOTICE and new is EmployeeStatus.EXITED
+        exit_date = body.exit_date or (current.exit_date if keep else None)
+        exit_reason = body.exit_reason or (current.exit_reason if keep else None)
+        today = await organisation_service.local_date(session, now)
+        errors = _exit_errors(current, new, exit_date, exit_reason, today)
+        if errors:
+            raise ValidationError(*errors)
+        updated = await repository.set_status(
+            session,
+            organisation_id,
+            employee_id,
+            status=new.value,
+            exit_date=exit_date,
+            exit_reason=exit_reason,
+            version=body.version,
+            actor=principal.user_id,
+        )
+        if updated is None:
+            raise Conflict(STALE_EMPLOYEE)
+        fields = ("status", "exit_date", "exit_reason")
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="employees.employee.status_change",
+            entity_type="employee",
+            entity_id=employee_id,
+            changes=audit.summarise_changes(
+                {field: row[field] for field in fields},
+                {field: updated[field] for field in fields},
+                sensitive=("exit_reason",),
+            ),
+        )
+        login = current.user_id if new is EmployeeStatus.EXITED else None
+        ended = login is not None and await auth_service.deactivate_in_transaction(
+            session, login, actor=_actor(principal)
+        )
+        view = await _view(session, principal, updated)
+    if ended and login is not None:
+        await evict_principal(deps.auth.redis, TenantContext(organisation_id, login))
+    return view
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})
