@@ -35,7 +35,7 @@ from app.modules.employees import service
 from app.modules.employees.schemas import (
     CreateEmployeeRequest,
     Employee,
-    EmployeeDirectoryView,
+    EmployeeDirectoryItem,
     EmployeeSensitiveSummary,
     EmployeeSensitiveValues,
     EmployeeSort,
@@ -92,7 +92,7 @@ async def list_employees(
     sort: EmployeeSort = EmployeeSort.NAME,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
-) -> Page[EmployeeDirectoryView]:
+) -> Page[EmployeeDirectoryItem]:
     query = DirectoryQuery(
         search=q,
         department_ids=department_id or [],

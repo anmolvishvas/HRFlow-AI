@@ -335,6 +335,13 @@ class EmployeeDirectoryView(_DirectoryFields):
     view: Literal["directory"] = "directory"
 
 
+class EmployeeDirectoryItem(EmployeeDirectoryView):
+    """A directory list row: the directory fields plus the manager's name, so a list
+    can show it without looking each manager up (API-32)."""
+
+    manager_name: str | None
+
+
 class EmployeeProfileView(_ProfileFields):
     """For Org Admins, and managers within their reporting tree."""
 

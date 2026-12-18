@@ -1681,7 +1681,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Page_EmployeeDirectoryView_"
+                  "$ref": "#/components/schemas/Page_EmployeeDirectoryItem_"
                 }
               }
             }
@@ -3085,6 +3085,105 @@
         ],
         "title": "Employee",
         "description": "The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."
+      },
+      "EmployeeDirectoryItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "view": {
+            "type": "string",
+            "const": "directory",
+            "title": "View",
+            "default": "directory"
+          },
+          "manager_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status",
+          "manager_name"
+        ],
+        "title": "EmployeeDirectoryItem",
+        "description": "A directory list row: the directory fields plus the manager's name, so a list\ncan show it without looking each manager up (API-32)."
       },
       "EmployeeDirectoryView": {
         "properties": {
@@ -4515,11 +4614,11 @@
         ],
         "title": "Page[Designation]"
       },
-      "Page_EmployeeDirectoryView_": {
+      "Page_EmployeeDirectoryItem_": {
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/EmployeeDirectoryView"
+              "$ref": "#/components/schemas/EmployeeDirectoryItem"
             },
             "type": "array",
             "title": "Items"
@@ -4544,7 +4643,7 @@
           "page_size",
           "total"
         ],
-        "title": "Page[EmployeeDirectoryView]"
+        "title": "Page[EmployeeDirectoryItem]"
       },
       "Page_JobHistoryEntry_": {
         "properties": {

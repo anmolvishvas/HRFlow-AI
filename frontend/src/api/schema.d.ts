@@ -868,6 +868,53 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * EmployeeDirectoryItem
+         * @description A directory list row: the directory fields plus the manager's name, so a list
+         *     can show it without looking each manager up (API-32).
+         */
+        EmployeeDirectoryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /**
+             * View
+             * @default directory
+             * @constant
+             */
+            view: "directory";
+            /** Manager Name */
+            manager_name: string | null;
+        };
         /** EmployeeDirectoryView */
         EmployeeDirectoryView: {
             /**
@@ -1447,10 +1494,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** Page[EmployeeDirectoryView] */
-        Page_EmployeeDirectoryView_: {
+        /** Page[EmployeeDirectoryItem] */
+        Page_EmployeeDirectoryItem_: {
             /** Items */
-            items: components["schemas"]["EmployeeDirectoryView"][];
+            items: components["schemas"]["EmployeeDirectoryItem"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -2869,7 +2916,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Page_EmployeeDirectoryView_"];
+                    "application/json": components["schemas"]["Page_EmployeeDirectoryItem_"];
                 };
             };
             /** @description Validation Error */
