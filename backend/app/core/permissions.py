@@ -62,6 +62,8 @@ ORGANISATION_SETTINGS_MANAGE = _permission("organisation.settings.manage", Scope
 # PRD §14 "Departments, designations, locations" (OA and HR full, others read); API §5.2.
 ORGANISATION_STRUCTURE_READ = _permission("organisation.structure.read", Scope.ORG)
 ORGANISATION_STRUCTURE_MANAGE = _permission("organisation.structure.manage", Scope.ORG)
+# PRD §14 "Create, exit employee" (HR only, H1); API §5.2, FR-EMP-03.
+EMPLOYEES_EMPLOYEE_CREATE = _permission("employees.employee.create", Scope.ORG)
 # API §12: a job's status is visible to the user who enqueued it, OA and HR.
 JOBS_JOB_READ = _permission("jobs.job.read", Scope.OWN, Scope.ORG)
 
@@ -76,6 +78,7 @@ PERMISSIONS: Mapping[str, Permission] = {
         ORGANISATION_SETTINGS_MANAGE,
         ORGANISATION_STRUCTURE_READ,
         ORGANISATION_STRUCTURE_MANAGE,
+        EMPLOYEES_EMPLOYEE_CREATE,
         JOBS_JOB_READ,
     )
 }
@@ -101,6 +104,7 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         ORGANISATION_SETTINGS_READ: _ORG,
         ORGANISATION_STRUCTURE_READ: _ORG,
         ORGANISATION_STRUCTURE_MANAGE: _ORG,
+        EMPLOYEES_EMPLOYEE_CREATE: _ORG,
         JOBS_JOB_READ: _ORG,
     },
     Role.RECRUITER: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},

@@ -14,6 +14,7 @@ from app.core.redis import create_redis
 from app.core.routing import API_PREFIX
 from app.modules.auth.api import me_router, users_router
 from app.modules.auth.api import router as auth_router
+from app.modules.employees.api import router as employees_router
 from app.modules.organisation.api import router as organisation_router
 from app.modules.organisation.api import structure_router
 from app.modules.platform.api import router as platform_router
@@ -55,6 +56,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(me_router)
     app.include_router(organisation_router)
     app.include_router(structure_router)
+    app.include_router(employees_router)
     app.include_router(jobs.router)
     app.include_router(platform_router)
     return app

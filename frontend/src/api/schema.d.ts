@@ -453,6 +453,23 @@ export interface paths {
         patch: operations["update_location_api_v1_locations__location_id__patch"];
         trace?: never;
     };
+    "/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Employee */
+        post: operations["create_employee_api_v1_employees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -542,6 +559,53 @@ export interface components {
             /** Level */
             level?: number | null;
         };
+        /**
+         * CreateEmployeeRequest
+         * @description FR-EMP-03 identity and job fields. Restricted fields are set separately.
+         */
+        CreateEmployeeRequest: {
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name?: string | null;
+            /** Work Email */
+            work_email: string;
+            /** Phone */
+            phone?: string | null;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id?: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            /**
+             * Date Of Joining
+             * Format: date
+             */
+            date_of_joining: string;
+            /** Probation End Date */
+            probation_end_date?: string | null;
+            /**
+             * Invite
+             * @description Also create a login with the Employee role and email an invite
+             * @default false
+             */
+            invite: boolean;
+        };
         /** CreateLocationRequest */
         CreateLocationRequest: {
             /** Name */
@@ -610,6 +674,83 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * Employee
+         * @description The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06).
+         */
+        Employee: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /** Phone */
+            phone: string | null;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /**
+             * Date Of Joining
+             * Format: date
+             */
+            date_of_joining: string;
+            /** Probation End Date */
+            probation_end_date: string | null;
+            /** Exit Date */
+            exit_date: string | null;
+            /** Exit Reason */
+            exit_reason: string | null;
+            /** User Id */
+            user_id: string | null;
+            /** Version */
+            version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * EmployeeStatus
+         * @description Matches the CHECK on `employees.status` (FR-EMP-04).
+         * @enum {string}
+         */
+        EmployeeStatus: "onboarding" | "active" | "notice" | "exited";
+        /**
+         * EmploymentType
+         * @description Matches the CHECK on `employees.employment_type`.
+         * @enum {string}
+         */
+        EmploymentType: "full_time" | "part_time" | "contract" | "intern";
         /** ForgotPasswordRequest */
         ForgotPasswordRequest: {
             /** Email */
@@ -2122,6 +2263,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Location"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_employee_api_v1_employees_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEmployeeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
                 };
             };
             /** @description Validation Error */
