@@ -62,7 +62,9 @@ services:
     build:
       context: ../../backend
       target: dev
-    command: ["uvicorn", "app.asgi:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+    # No uvicorn access log: it writes full paths, and invite tokens travel in them
+    # (GET /auth/invites/{token}). The app's own request log keeps the route template only.
+    command: ["uvicorn", "app.asgi:app", "--host", "0.0.0.0", "--port", "8000", "--reload", "--no-access-log"]
     environment: *backend-env
     volumes:
       - ../../backend:/app
