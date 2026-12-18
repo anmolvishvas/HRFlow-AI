@@ -1,6 +1,6 @@
 # HRFlow AI — Design System & UX Specification (DESIGN.md)
 
-> **Status:** v0.3. All design decisions (D-D1 to D-D15) approved by the owner on 16 Dec 2026 (see §17).
+> **Status:** v0.3. Design decisions D-D1 to D-D15 approved by the owner on 16 Dec 2026; D-D16 pending (see §17).
 > **Date:** 16 Dec 2026
 > **Scope:** visual design and UX for the HRFlow AI web app (Vue 3 + TypeScript + Tailwind CSS).
 > **Companion documents:** `PRD.md` is the product source of truth. This document is the design source of truth.
@@ -838,7 +838,7 @@ Empty states use text, plus at most one small outline icon (48 px, `text/muted`)
 | 403 Access denied [FIGMA] | "You don't have access to this page." · "If you think you should, contact your administrator." · [Go to Home]. It never reveals what the resource is. |
 | 404 Not found [FIGMA] | "We can't find that page." The same template is used for cross-tenant IDs (PRD FR-AUTH-07). |
 | 409 Conflict | Warning callout: "This payroll run was locked by Isha Patel at 10:02." [Reload] |
-| Session expired [FIGMA modal] | The modal asks the user to sign in again, and after sign-in the user returns to the same page. Unsaved form data is preserved in memory where possible. |
+| Session expired [FIGMA modal] | The modal asks the user to sign in again, and after sign-in the user returns to the same page. Unsaved form data is preserved in memory where possible. `[DECISION D-D16]` The modal opens over the current page (and over any open dialog) without leaving it, so the page and its typed input stay as they were. It shows the account, asks only for the password, and cannot be dismissed: Esc and clicks outside do nothing, and its actions are [Sign out] and [Sign in]. A save that failed because the session ended says "Your session expired before this was saved. Sign in again, then try again." |
 | Offline | A persistent top banner (warning): "You're offline. Changes can't be saved." Save buttons are disabled with a reason. |
 | Upload error [FIGMA "Documents – Upload error"] | A per-file row with the reason ("File type not supported. Upload PDF, DOCX, MD or TXT"), with Retry and Remove. |
 | **AI provider degraded** | **Warning** callout (not danger): "AI is responding slowly. Using backup provider; answers may take longer." [CHANGED from the danger style] |
@@ -1044,7 +1044,7 @@ The Figma file is well aligned with the product's principles: the AI colour rule
 
 ## 17. Design decisions
 
-All decisions below were **approved as recommended** by the owner on 16 Dec 2026.
+D-D1 to D-D15 were **approved as recommended** by the owner on 16 Dec 2026. D-D16 is pending.
 
 | ID | Decision | Approved choice |
 |---|---|---|
@@ -1063,6 +1063,7 @@ All decisions below were **approved as recommended** by the owner on 16 Dec 2026
 | D-D13 | Agent example in Figma | ✅ Redraw as the onboarding workflow (PRD FR-AGT-01). |
 | D-D14 | Fairness report | ✅ Evaluation artefact in the project report, not an app screen. |
 | D-D15 | Corrected colour tokens (§2.1) | ✅ **Approved** (16 Dec 2026). Figma updated by hand; the owner confirmed it in Figma on 16 Dec 2026. Not yet re-checked through the Figma API, which is rate-limited until about 21 Dec 2026. See the note after this table. |
+| D-D16 | Session-expired modal (§9.3) | ⏳ **Pending owner approval.** Opens over the current page and any open dialog, keeps it, asks only for the password, and cannot be dismissed (Esc and clicks outside do nothing; an exception to "Esc closes the top layer", §10.2). Proposed because closing it would leave a page whose every request fails. |
 
 **Figma update for D-D15.** The Figma file has no colour styles or variables. Colours are hard-coded on layers, so these changes were applied by hand:
 

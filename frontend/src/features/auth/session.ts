@@ -18,6 +18,12 @@ export const useSessionStore = defineStore('session', () => {
   const user = ref<Me | null>(null)
   const status = ref<SessionStatus>('unknown')
   const endedBy = ref<SessionEnd | null>(null)
+  /**
+   * DESIGN §9.3: the session ran out while the user was working. The user and the
+   * page stay as they are, so nothing unsaved is lost, until the user signs in again
+   * (SessionExpiredDialog) or signs out.
+   */
+  const expired = ref(false)
 
   let refreshing: Promise<boolean> | null = null
   let restoring: Promise<void> | null = null
@@ -33,6 +39,7 @@ export const useSessionStore = defineStore('session', () => {
 
   function clear(reason: SessionEnd): void {
     endedBy.value = reason
+    expired.value = false
     accessToken.value = null
     user.value = null
     status.value = 'signed-out'
@@ -46,7 +53,12 @@ export const useSessionStore = defineStore('session', () => {
   async function requestRefresh(): Promise<boolean> {
     const { data, response } = await api.POST('/auth/refresh', { headers: CSRF_HEADERS })
     if (!response.ok || !data) {
-      clear('expired')
+      if (status.value === 'signed-in') {
+        expired.value = true
+        accessToken.value = null
+      } else {
+        clear('expired')
+      }
       return false
     }
     accessToken.value = data.access_token
@@ -55,6 +67,10 @@ export const useSessionStore = defineStore('session', () => {
 
   /** One refresh at a time: concurrent 401s share the same rotation. */
   function refresh(): Promise<boolean> {
+    // The refresh cookie was already refused: only signing in again helps.
+    if (expired.value) {
+      return Promise.resolve(false)
+    }
     refreshing ??= requestRefresh().finally(() => {
       refreshing = null
     })
@@ -77,6 +93,7 @@ export const useSessionStore = defineStore('session', () => {
   async function signIn(email: string, password: string): Promise<void> {
     const token = unwrap(await api.POST('/auth/login', { body: { email, password } }))
     accessToken.value = token.access_token
+    expired.value = false
     try {
       await loadMe()
     } catch (error) {
@@ -102,6 +119,11 @@ export const useSessionStore = defineStore('session', () => {
     clear('password-changed')
   }
 
+  /** Sign out from an expired session: the server already refused its refresh cookie. */
+  function leaveExpired(): void {
+    clear('signed-out')
+  }
+
   bindSession({ accessToken: () => accessToken.value, refresh })
 
   return {
@@ -109,6 +131,7 @@ export const useSessionStore = defineStore('session', () => {
     user,
     status,
     endedBy,
+    expired,
     signedIn,
     mustChangePassword,
     mustAcknowledgeNotice,
@@ -118,5 +141,6 @@ export const useSessionStore = defineStore('session', () => {
     signIn,
     signOut,
     endLocally,
+    leaveExpired,
   }
 })

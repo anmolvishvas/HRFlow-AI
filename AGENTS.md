@@ -1,6 +1,6 @@
 # AGENTS.md — Rules for coding agents working on HRFlow AI
 
-> **Status:** v0.2 (16 Dec 2026). All decisions in §17 (AG-01 to AG-04) approved as recommended. Applies to every AI coding agent and every human contributor.
+> **Status:** v0.3 (18 Dec 2026). All decisions in §17 (AG-01 to AG-05) approved as recommended. Applies to every AI coding agent and every human contributor.
 > **Sources of truth, in this order** (all in `docs/`):
 > 1. `PRD.md` — what to build.
 > 2. `ARCHITECTURE.md` — how it is structured.
@@ -170,7 +170,7 @@ Do not disable a rule inline without a comment saying why. Never disable one pro
 | Forbidden without an approved decision | LangChain model wrappers (use `app/ai/llm`); a second ORM or HTTP client; Celery; a UI component framework (Vuetify and similar); Qdrant or another vector database; `shap` (use `pred_contribs`); any SDK that sends data to an unlisted third party |
 | Versions | Pin through lockfiles. Upgrade in dedicated `chore(deps)` PRs, never mixed with feature work. |
 | Security | `pip-audit` / `pnpm audit` must show no open critical or high issues (PRD SC-08) |
-| Licences | Permissive licences only (MIT, BSD, Apache-2.0, ISC). Check before adding. |
+| Licences | Permissive licences only (MIT, BSD, Apache-2.0, ISC). Check before adding. Exception: MPL-2.0 for unmodified development-only tools that never ship in the app bundle or images (`[AG-05]`, for example `axe-core`). |
 
 ---
 
@@ -509,7 +509,7 @@ These are defined in the root `Makefile`; use them rather than ad-hoc invocation
 
 ## 17. Decisions
 
-All approved as recommended by the owner on 16 Dec 2026.
+AG-01 to AG-04 approved as recommended by the owner on 16 Dec 2026; AG-05 on 18 Dec 2026.
 
 | ID | Decision | Approved choice |
 |---|---|---|
@@ -517,3 +517,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | AG-02 | PR size target | About 400 changed lines, excluding lockfiles and generated files. Larger work is split into a sequence of PRs. |
 | AG-03 | Repository files that AGENTS.md depends on | `.github/pull_request_template.md` added by the owner (PR #11). `STATUS.md` (every requirement `Proposed`) and a minimal `README.md` follow in a separate PR. |
 | AG-04 | Branch protection on `main` | Require a PR and passing CI before merge (GitHub setting, done by the owner) once CI exists. Until then, "never commit to `main`" is enforced by this document. |
+| AG-05 | MPL-2.0 development tools | Allowed when unmodified, development-only and never shipped in the app bundle or images. First use: `@axe-core/playwright` and `axe-core` (ARCHITECTURE §2) for the accessibility checks in Playwright journeys |
