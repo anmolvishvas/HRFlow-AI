@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 18 Dec 2026 (Phase 4, part 4b-1: departments, designations and locations tables).
+> **Last updated:** 18 Dec 2026 (Phase 4, part 4b-2: departments, designations and locations API).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -49,7 +49,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | ID | Requirement (short) | Priority | Status | Evidence | Notes |
 |---|---|---|---|---|---|
 | FR-EMP-01 | Organisation settings: name, logo, time zone, financial year start, working days, default currency (INR) | MUST | Partial | `backend/tests/integration/test_organisation_settings.py` | `GET`/`PATCH /organisation/settings` (OA change, HR read; others 403; audited) for time zone, financial year start, working days, with currency read-only (INR). Every new tenant gets default settings. Missing: name and logo (`GET`/`PATCH /organisation`, needs the files service; API-19) and the settings screen. |
-| FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Partial | `backend/tests/integration/test_org_structure_tables.py`, `backend/tests/isolation/` | Tables only (migration 0010): soft delete, names unique among active rows, registered in the isolation suite. Missing: the CRUD API (part 4b-2), the "blocked while in use" check (needs employees), the department head (DB-17) and the screens. |
+| FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Partial | `backend/tests/integration/test_org_structure_api.py`, `backend/tests/integration/test_org_structure_tables.py`, `backend/tests/isolation/` | API done: list (every role), create, change and soft delete (OA and HR; others 403; other organisations' rows 404; audited), names unique among active rows (migration 0010). Missing: the "blocked while in use" check (needs employees), the department head (DB-17), the screens, and a check of the state code list against the ISO source. |
 | FR-EMP-03 | Employee record with these field groups: identity (code, name, work email), job (department, designation, l… | MUST | Proposed | — | |
 | FR-EMP-04 | Employee lifecycle status: `onboarding → active → notice → exited` | MUST | Proposed | — | |
 | FR-EMP-05 | Reporting line with cycle prevention (an employee cannot report to themselves or to a descendant) | MUST | Proposed | — | |
@@ -282,7 +282,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 ## Known limitations
 
 - Reloading the Reset password or Accept invite page after opening an emailed link shows the invalid-link state, because the page removes the token from the address bar; opening the email link again works.
-- The working endpoints are sign-in, password recovery, invites, users and roles, `/me`, the privacy notice, organisation settings and job status. Only sign-in, sign-out, password recovery, invite acceptance, change password, the privacy notice and tenant management have screens so far. Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
+- The working endpoints are sign-in, password recovery, invites, users and roles, `/me`, the privacy notice, organisation settings, departments, designations, locations and job status. Only sign-in, sign-out, password recovery, invite acceptance, change password, the privacy notice and tenant management have screens so far. Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
 - Super Admins cannot use forgot or reset: a Super Admin who loses the password needs an operator with database access. Their `last_login_at` is not recorded.
 - Background jobs: a job that SAQ cancels on its timeout is retried by SAQ, but if its last attempt times out the `background_jobs` row stays `running`. A job whose dispatch failed waits up to about 3 minutes for the sweep.
 - Email: a send interrupted during its fifth and last attempt stays `sending` (it is not sent again, and not marked `failed`).
@@ -294,4 +294,5 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 ## Open decisions
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
+- API **API-20** (departments, designations and locations API): pending the owner's approval.
 - **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.
