@@ -64,6 +64,14 @@ ORGANISATION_STRUCTURE_READ = _permission("organisation.structure.read", Scope.O
 ORGANISATION_STRUCTURE_MANAGE = _permission("organisation.structure.manage", Scope.ORG)
 # PRD §14 "Create, exit employee" (HR only, H1); API §5.2, FR-EMP-03.
 EMPLOYEES_EMPLOYEE_CREATE = _permission("employees.employee.create", Scope.ORG)
+# PRD §14 "Employee directory (non-sensitive)": every role. The Employee role sees only
+# active and notice employees (API §5.2); `read_inactive` adds onboarding and exited.
+EMPLOYEES_DIRECTORY_READ = _permission("employees.directory.read", Scope.ORG)
+EMPLOYEES_DIRECTORY_READ_INACTIVE = _permission("employees.directory.read_inactive", Scope.ORG)
+# PRD §14 "Employee record: job and personal" (OA and HR org, manager team, employee own).
+EMPLOYEES_EMPLOYEE_READ = _permission("employees.employee.read", Scope.ORG, Scope.TEAM, Scope.OWN)
+# PRD §14 "Employee record: sensitive": hints for HR, and the employee's own (D-11: not OA).
+EMPLOYEES_SENSITIVE_READ = _permission("employees.sensitive.read", Scope.ORG, Scope.OWN)
 # PRD §14 "Employee record: sensitive" (HR full; the employee's own read comes later).
 EMPLOYEES_SENSITIVE_MANAGE = _permission("employees.sensitive.manage", Scope.ORG)
 # API §12: a job's status is visible to the user who enqueued it, OA and HR.
@@ -80,7 +88,11 @@ PERMISSIONS: Mapping[str, Permission] = {
         ORGANISATION_SETTINGS_MANAGE,
         ORGANISATION_STRUCTURE_READ,
         ORGANISATION_STRUCTURE_MANAGE,
+        EMPLOYEES_DIRECTORY_READ,
+        EMPLOYEES_DIRECTORY_READ_INACTIVE,
+        EMPLOYEES_EMPLOYEE_READ,
         EMPLOYEES_EMPLOYEE_CREATE,
+        EMPLOYEES_SENSITIVE_READ,
         EMPLOYEES_SENSITIVE_MANAGE,
         JOBS_JOB_READ,
     )
@@ -99,6 +111,9 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         ORGANISATION_SETTINGS_MANAGE: _ORG,
         ORGANISATION_STRUCTURE_READ: _ORG,
         ORGANISATION_STRUCTURE_MANAGE: _ORG,
+        EMPLOYEES_DIRECTORY_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ_INACTIVE: _ORG,
+        EMPLOYEES_EMPLOYEE_READ: _ORG,
         JOBS_JOB_READ: _ORG,
     },
     Role.HR_MANAGER: {
@@ -107,13 +122,34 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         ORGANISATION_SETTINGS_READ: _ORG,
         ORGANISATION_STRUCTURE_READ: _ORG,
         ORGANISATION_STRUCTURE_MANAGE: _ORG,
+        EMPLOYEES_DIRECTORY_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ_INACTIVE: _ORG,
+        EMPLOYEES_EMPLOYEE_READ: _ORG,
         EMPLOYEES_EMPLOYEE_CREATE: _ORG,
+        EMPLOYEES_SENSITIVE_READ: _ORG,
         EMPLOYEES_SENSITIVE_MANAGE: _ORG,
         JOBS_JOB_READ: _ORG,
     },
-    Role.RECRUITER: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
-    Role.MANAGER: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
-    Role.EMPLOYEE: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
+    Role.RECRUITER: {
+        ORGANISATION_STRUCTURE_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ_INACTIVE: _ORG,
+        JOBS_JOB_READ: _OWN,
+    },
+    Role.MANAGER: {
+        ORGANISATION_STRUCTURE_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ_INACTIVE: _ORG,
+        EMPLOYEES_EMPLOYEE_READ: frozenset({Scope.TEAM}),
+        JOBS_JOB_READ: _OWN,
+    },
+    Role.EMPLOYEE: {
+        ORGANISATION_STRUCTURE_READ: _ORG,
+        EMPLOYEES_DIRECTORY_READ: _ORG,
+        EMPLOYEES_EMPLOYEE_READ: _OWN,
+        EMPLOYEES_SENSITIVE_READ: _OWN,
+        JOBS_JOB_READ: _OWN,
+    },
 }
 
 

@@ -1559,6 +1559,78 @@
         "x-permission": "employees.employee.create"
       }
     },
+    "/employees/{employee_id}": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Get Employee",
+        "operationId": "get_employee_api_v1_employees__employee_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Employee Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EmployeeHRView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeSelfView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeProfileView"
+                    },
+                    {
+                      "$ref": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "view",
+                    "mapping": {
+                      "hr": "#/components/schemas/EmployeeHRView",
+                      "self": "#/components/schemas/EmployeeSelfView",
+                      "profile": "#/components/schemas/EmployeeProfileView",
+                      "directory": "#/components/schemas/EmployeeDirectoryView"
+                    }
+                  },
+                  "title": "Response Get Employee Api V1 Employees  Employee Id  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.directory.read"
+      }
+    },
     "/employees/{employee_id}/sensitive": {
       "patch": {
         "tags": [
@@ -2450,6 +2522,545 @@
         ],
         "title": "Employee",
         "description": "The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."
+      },
+      "EmployeeDirectoryView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "view": {
+            "type": "string",
+            "const": "directory",
+            "title": "View",
+            "default": "directory"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status"
+        ],
+        "title": "EmployeeDirectoryView"
+      },
+      "EmployeeHRView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "date_of_joining": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Joining"
+          },
+          "probation_end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probation End Date"
+          },
+          "exit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Date"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "view": {
+            "type": "string",
+            "const": "hr",
+            "title": "View",
+            "default": "hr"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "sensitive": {
+            "$ref": "#/components/schemas/EmployeeSensitiveSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status",
+          "phone",
+          "date_of_joining",
+          "probation_end_date",
+          "exit_date",
+          "version",
+          "exit_reason",
+          "user_id",
+          "created_at",
+          "updated_at",
+          "sensitive"
+        ],
+        "title": "EmployeeHRView",
+        "description": "For HR Managers: every field, with Restricted field hints."
+      },
+      "EmployeeProfileView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "date_of_joining": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Joining"
+          },
+          "probation_end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probation End Date"
+          },
+          "exit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Date"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "view": {
+            "type": "string",
+            "const": "profile",
+            "title": "View",
+            "default": "profile"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status",
+          "phone",
+          "date_of_joining",
+          "probation_end_date",
+          "exit_date",
+          "version"
+        ],
+        "title": "EmployeeProfileView",
+        "description": "For Org Admins, and managers within their reporting tree."
+      },
+      "EmployeeSelfView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "date_of_joining": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Joining"
+          },
+          "probation_end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probation End Date"
+          },
+          "exit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Date"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "view": {
+            "type": "string",
+            "const": "self",
+            "title": "View",
+            "default": "self"
+          },
+          "sensitive": {
+            "$ref": "#/components/schemas/EmployeeSensitiveSummary"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status",
+          "phone",
+          "date_of_joining",
+          "probation_end_date",
+          "exit_date",
+          "version",
+          "sensitive"
+        ],
+        "title": "EmployeeSelfView",
+        "description": "For the employee themselves, with their own Restricted field hints."
       },
       "EmployeeSensitiveSummary": {
         "properties": {

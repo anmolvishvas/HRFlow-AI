@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -200,3 +200,68 @@ class Employee(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime
+
+
+# --- Role-shaped profile views (FR-EMP-06; API §2, API-24) ---------------------------
+# Fields a caller may not see are not in their view at all (API §2), so each view is
+# its own schema. `view` tells the client which one it got.
+
+
+class _DirectoryFields(BaseModel):
+    """Non-sensitive fields every user of the organisation may see (FR-EMP-08)."""
+
+    id: uuid.UUID
+    employee_code: str
+    first_name: str
+    last_name: str | None
+    work_email: str
+    department_id: uuid.UUID
+    designation_id: uuid.UUID
+    location_id: uuid.UUID
+    manager_id: uuid.UUID | None
+    employment_type: EmploymentType
+    status: EmployeeStatus
+
+
+class _ProfileFields(_DirectoryFields):
+    """Job and personal fields, without Restricted data (PRD §14)."""
+
+    phone: str | None
+    date_of_joining: date
+    probation_end_date: date | None
+    exit_date: date | None
+    version: int
+
+
+class EmployeeDirectoryView(_DirectoryFields):
+    view: Literal["directory"] = "directory"
+
+
+class EmployeeProfileView(_ProfileFields):
+    """For Org Admins, and managers within their reporting tree."""
+
+    view: Literal["profile"] = "profile"
+
+
+class EmployeeSelfView(_ProfileFields):
+    """For the employee themselves, with their own Restricted field hints."""
+
+    view: Literal["self"] = "self"
+    sensitive: EmployeeSensitiveSummary
+
+
+class EmployeeHRView(_ProfileFields):
+    """For HR Managers: every field, with Restricted field hints."""
+
+    view: Literal["hr"] = "hr"
+    exit_reason: str | None
+    user_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    sensitive: EmployeeSensitiveSummary
+
+
+EmployeeView = Annotated[
+    EmployeeHRView | EmployeeSelfView | EmployeeProfileView | EmployeeDirectoryView,
+    Field(discriminator="view"),
+]

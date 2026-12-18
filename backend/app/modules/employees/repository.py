@@ -238,3 +238,70 @@ async def sensitive_summary(
         .one_or_none()
     )
     return dict(row) if row is not None else None
+
+
+async def employee(
+    session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
+) -> dict[str, object] | None:
+    """Every column of an employee of this organisation, or None."""
+    row = (
+        (
+            await session.execute(
+                text(f"""
+                    SELECT {RETURNED} FROM employees
+                    WHERE organisation_id = :organisation_id AND id = :id
+                """),  # noqa: S608 - fixed column list
+                {"organisation_id": organisation_id, "id": employee_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return dict(row) if row is not None else None
+
+
+async def employee_id_for_user(
+    session: AsyncSession, organisation_id: uuid.UUID, user_id: uuid.UUID
+) -> uuid.UUID | None:
+    """The employee record linked to a login, if any."""
+    found: uuid.UUID | None = (
+        await session.execute(
+            text("""
+                SELECT id FROM employees
+                WHERE organisation_id = :organisation_id AND user_id = :user_id
+            """),
+            {"organisation_id": organisation_id, "user_id": user_id},
+        )
+    ).scalar_one_or_none()
+    return found
+
+
+async def reports_to(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    manager_id: uuid.UUID,
+) -> bool:
+    """Whether `manager_id` is above `employee_id` in the reporting line, directly or
+    indirectly. Walks up from the employee; UNION stops on a cycle."""
+    found: bool = (
+        await session.execute(
+            text("""
+                WITH RECURSIVE line (id, manager_id) AS (
+                    SELECT id, manager_id FROM employees
+                    WHERE organisation_id = :organisation_id AND id = :employee_id
+                    UNION
+                    SELECT e.id, e.manager_id
+                    FROM employees e JOIN line ON e.id = line.manager_id
+                    WHERE e.organisation_id = :organisation_id
+                )
+                SELECT EXISTS (SELECT 1 FROM line WHERE manager_id = :manager_id)
+            """),
+            {
+                "organisation_id": organisation_id,
+                "employee_id": employee_id,
+                "manager_id": manager_id,
+            },
+        )
+    ).scalar_one()
+    return found

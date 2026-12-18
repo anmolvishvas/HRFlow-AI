@@ -470,6 +470,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Employee */
+        get: operations["get_employee_api_v1_employees__employee_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{employee_id}/sensitive": {
         parameters: {
             query?: never;
@@ -768,6 +785,230 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** EmployeeDirectoryView */
+        EmployeeDirectoryView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            view: "directory";
+        };
+        /**
+         * EmployeeHRView
+         * @description For HR Managers: every field, with Restricted field hints.
+         */
+        EmployeeHRView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /** Phone */
+            phone: string | null;
+            /**
+             * Date Of Joining
+             * Format: date
+             */
+            date_of_joining: string;
+            /** Probation End Date */
+            probation_end_date: string | null;
+            /** Exit Date */
+            exit_date: string | null;
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            view: "hr";
+            /** Exit Reason */
+            exit_reason: string | null;
+            /** User Id */
+            user_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            sensitive: components["schemas"]["EmployeeSensitiveSummary"];
+        };
+        /**
+         * EmployeeProfileView
+         * @description For Org Admins, and managers within their reporting tree.
+         */
+        EmployeeProfileView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /** Phone */
+            phone: string | null;
+            /**
+             * Date Of Joining
+             * Format: date
+             */
+            date_of_joining: string;
+            /** Probation End Date */
+            probation_end_date: string | null;
+            /** Exit Date */
+            exit_date: string | null;
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            view: "profile";
+        };
+        /**
+         * EmployeeSelfView
+         * @description For the employee themselves, with their own Restricted field hints.
+         */
+        EmployeeSelfView: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Employee Code */
+            employee_code: string;
+            /** First Name */
+            first_name: string;
+            /** Last Name */
+            last_name: string | null;
+            /** Work Email */
+            work_email: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            status: components["schemas"]["EmployeeStatus"];
+            /** Phone */
+            phone: string | null;
+            /**
+             * Date Of Joining
+             * Format: date
+             */
+            date_of_joining: string;
+            /** Probation End Date */
+            probation_end_date: string | null;
+            /** Exit Date */
+            exit_date: string | null;
+            /** Version */
+            version: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            view: "self";
+            sensitive: components["schemas"]["EmployeeSensitiveSummary"];
         };
         /**
          * EmployeeSensitiveSummary
@@ -2376,6 +2617,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_employee_api_v1_employees__employee_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeHRView"] | components["schemas"]["EmployeeSelfView"] | components["schemas"]["EmployeeProfileView"] | components["schemas"]["EmployeeDirectoryView"];
                 };
             };
             /** @description Validation Error */
