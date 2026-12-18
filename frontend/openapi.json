@@ -822,6 +822,78 @@
         "x-permission": "authenticated"
       }
     },
+    "/organisation/settings": {
+      "get": {
+        "tags": [
+          "organisation"
+        ],
+        "summary": "Get Settings",
+        "operationId": "get_settings_api_v1_organisation_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganisationSettings"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "x-permission": "organisation.settings.read"
+      },
+      "patch": {
+        "tags": [
+          "organisation"
+        ],
+        "summary": "Update Settings",
+        "operationId": "update_settings_api_v1_organisation_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrganisationSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganisationSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "x-permission": "organisation.settings.manage"
+      }
+    },
     "/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -1373,6 +1445,15 @@
         ],
         "title": "LoginRequest"
       },
+      "LopProrationMethod": {
+        "type": "string",
+        "enum": [
+          "calendar_days",
+          "working_days"
+        ],
+        "title": "LopProrationMethod",
+        "description": "How a month's loss-of-pay days are prorated (FR-PAY-04)."
+      },
       "MeResponse": {
         "properties": {
           "id": {
@@ -1460,6 +1541,69 @@
         ],
         "title": "MeResponse",
         "description": "The signed-in user (API §5.1). `permissions` are for display only: the server\nchecks every call."
+      },
+      "OrganisationSettings": {
+        "properties": {
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "description": "Always INR in the MVP"
+          },
+          "financial_year_start_month": {
+            "type": "integer",
+            "title": "Financial Year Start Month"
+          },
+          "leave_year_start_month": {
+            "type": "integer",
+            "title": "Leave Year Start Month"
+          },
+          "working_days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Working Days",
+            "description": "ISO weekdays: 1 is Monday, 7 is Sunday"
+          },
+          "full_day_min_minutes": {
+            "type": "integer",
+            "title": "Full Day Min Minutes"
+          },
+          "half_day_min_minutes": {
+            "type": "integer",
+            "title": "Half Day Min Minutes"
+          },
+          "lop_proration_method": {
+            "$ref": "#/components/schemas/LopProrationMethod"
+          },
+          "retention_days": {
+            "$ref": "#/components/schemas/RetentionSettings"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timezone",
+          "currency",
+          "financial_year_start_month",
+          "leave_year_start_month",
+          "working_days",
+          "full_day_min_minutes",
+          "half_day_min_minutes",
+          "lop_proration_method",
+          "retention_days",
+          "updated_at"
+        ],
+        "title": "OrganisationSettings",
+        "description": "The tenant's working settings. AI settings are separate (API §6.1)."
       },
       "OrganisationSummary": {
         "properties": {
@@ -1651,6 +1795,91 @@
         ],
         "title": "ResetPasswordRequest"
       },
+      "RetentionSettings": {
+        "properties": {
+          "rejected_candidates": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Rejected Candidates",
+            "default": 180
+          },
+          "exited_employee_restricted_data": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Exited Employee Restricted Data",
+            "default": 2922
+          },
+          "llm_debug_bodies": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Llm Debug Bodies",
+            "default": 7
+          },
+          "llm_call_logs": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Llm Call Logs",
+            "default": 365
+          },
+          "audit_logs": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 365.0,
+            "title": "Audit Logs",
+            "default": 730
+          },
+          "copilot_conversations": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Copilot Conversations",
+            "default": 365
+          },
+          "sent_emails": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Sent Emails",
+            "default": 30
+          },
+          "read_notifications": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Read Notifications",
+            "default": 180
+          },
+          "attrition_scores": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Attrition Scores",
+            "default": 365
+          },
+          "finished_background_jobs": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Finished Background Jobs",
+            "default": 90
+          },
+          "expired_tokens": {
+            "type": "integer",
+            "maximum": 3660.0,
+            "minimum": 1.0,
+            "title": "Expired Tokens",
+            "default": 30
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "RetentionSettings",
+        "description": "Days each category is kept before the daily purge acts (DATABASE §9.6).\n\nThe defaults are the §9.6 starting values (DB-07), which are assumptions, not\nlegal advice."
+      },
       "Role": {
         "type": "string",
         "enum": [
@@ -1768,6 +1997,114 @@
         ],
         "title": "TokenResponse",
         "description": "The access token for the SPA to keep in memory (ARCHITECTURE §7.1)."
+      },
+      "UpdateOrganisationSettingsRequest": {
+        "properties": {
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          },
+          "financial_year_start_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 12.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Financial Year Start Month"
+          },
+          "leave_year_start_month": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 12.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Leave Year Start Month"
+          },
+          "working_days": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer",
+                  "maximum": 7.0,
+                  "minimum": 1.0
+                },
+                "type": "array",
+                "maxItems": 7,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Working Days"
+          },
+          "full_day_min_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Day Min Minutes"
+          },
+          "half_day_min_minutes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 1440.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Half Day Min Minutes"
+          },
+          "lop_proration_method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LopProrationMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retention_days": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetentionSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "UpdateOrganisationSettingsRequest",
+        "description": "Fields to change; any left out keep their value. `retention_days` is replaced\nwhole. Every column is NOT NULL, so `null` is refused rather than read as \"keep\"."
       },
       "UpdateTenantRequest": {
         "properties": {
