@@ -15,6 +15,9 @@ TENANT_TABLES: frozenset[str] = frozenset(
         "background_jobs",
         "privacy_acknowledgements",
         "email_outbox",
+        "departments",
+        "designations",
+        "locations",
     }
 )
 

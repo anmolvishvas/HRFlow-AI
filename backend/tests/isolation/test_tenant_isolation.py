@@ -180,3 +180,21 @@ def test_settings_cannot_use_a_logo_from_another_organisation(
         connection.execute(
             text("UPDATE organisation_settings SET logo_file_id = :file_b"), {"file_b": file_b}
         )
+
+
+@pytest.mark.parametrize("table", ["departments", "designations", "locations"])
+def test_org_structure_cannot_record_an_actor_from_another_organisation(
+    tenants: TwoTenants, app_engine: Engine, table: str
+) -> None:
+    user_b = _user_in(app_engine, tenants.org_b)
+    with tenant(app_engine, tenants.org_a) as connection:
+        row_id = FACTORIES[table](connection, tenants.org_a)
+    for column in ("created_by", "updated_by"):
+        with (
+            pytest.raises(IntegrityError, match=f"fk_{table}_{column}"),
+            tenant(app_engine, tenants.org_a) as connection,
+        ):
+            connection.execute(
+                text(f"UPDATE {table} SET {column} = :user_b WHERE id = :row_id"),
+                {"user_b": user_b, "row_id": row_id},
+            )

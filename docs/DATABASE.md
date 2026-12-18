@@ -488,7 +488,7 @@ erDiagram
 | [T] [A] [D] | | | | |
 | name | citext | N | UNIQUE (organisation_id, name) WHERE deleted_at IS NULL | |
 | code | text | Y | | |
-| head_employee_id | uuid | Y | → employees | |
+| head_employee_id | uuid | Y | → employees; added by the `employees` migration `[DB-17]` | |
 
 #### `designations` — FR-EMP-02, FR-SKL-03
 | Column | Type | Null | Constraints / notes | Class |
@@ -497,14 +497,16 @@ erDiagram
 | title | citext | N | UNIQUE (organisation_id, title) WHERE deleted_at IS NULL | |
 | level | smallint | Y | 1–20 (seniority) | |
 
+Names, titles and cities are 1–120 characters, and `departments.code` 1–20 `[DB-17]`.
+
 #### `locations` — FR-EMP-02, FR-PAY-03 (state for Professional Tax)
 | Column | Type | Null | Constraints / notes | Class |
 |---|---|---|---|---|
 | [T] [A] [D] | | | | |
 | name | citext | N | UNIQUE (organisation_id, name) WHERE deleted_at IS NULL | |
 | city | text | Y | | |
-| state_code | text | N | ISO 3166-2:IN subdivision code, e.g. `GJ` | |
-| country_code | char(2) | N | default `IN` | |
+| state_code | text | N | ISO 3166-2:IN subdivision code without the `IN-` prefix, e.g. `GJ`; two capital letters (the service checks the current list) `[DB-17]` | |
+| country_code | char(2) | N | default `IN`; two capital letters | |
 
 #### `holidays` — FR-ATT-05
 | Column | Type | Null | Constraints / notes | Class |
@@ -1689,3 +1691,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-14 | Super Admin sign-in and bootstrap (migration 0008) | Super Admin rows have no organisation, so RLS hides them from the app and the platform role has no grant on `users`. Added: `users.password_change_required` (Super Admin rows only) for the forced change of the bootstrap password (API §12); the three definer functions in §8.5; the `platform_events` policy and `SELECT`/`INSERT` on `audit_logs` for `hrflow_platform`, so platform events are written and read with no organisation (§8.3). The bootstrap function refuses once any Super Admin exists, so the platform role cannot create more. Approved by the owner on 17 Dec 2026. |
 | DB-15 | Tenant overview and create rollback (migration 0009) | `platform.v_tenant_overview` (schema `platform`) with user counts per organisation, owned by `hrflow_owner` with a SELECT-only `overview_definer` policy on `organisations`, so the platform role needs no grant on `users`. `DELETE` on `organisations` for `hrflow_platform`: creating a tenant writes the organisation (platform role) and then the first Org Admin invite (app role) in two transactions; if the second fails, the service deletes the new, empty organisation. Approved by the owner on 17 Dec 2026. |
 | DB-16 | Tenant default settings and retention keys (§5.1, §9.6, §11.2) | The columns with no database default get their values from the organisation service when a tenant is created: `lop_proration_method` `calendar_days`, `ai_features` `{}` (every feature follows the master switch), `ai_monthly_token_budget` 2,000,000 (PRD D-16) and `retention_days` with the §9.6 values under the keys listed there (8 years stored as 2922 days). Retention values are limited to 1–3660 days so a typo cannot keep data indefinitely. No migration: the table is unchanged. Approved by the owner on 18 Dec 2026. |
+| DB-17 | Organisation structure tables (migration 0010, §5.2) | (1) `departments.head_employee_id` and its foreign key are added by the `employees` migration, because the table it references does not exist yet. (2) The unique names are partial unique indexes on active rows (`WHERE deleted_at IS NULL`), so a soft-deleted name can be reused; `citext` makes them case-insensitive. (3) Extra checks: names, titles and cities 1–120 characters, `departments.code` 1–20, `state_code` and `country_code` two capital letters. The list of valid state codes lives in code, not in a CHECK, because it changes (for example the 2020 merger into `DH`). **Pending the owner's approval.** |
