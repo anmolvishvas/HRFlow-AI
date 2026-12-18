@@ -61,6 +61,15 @@ Phone = Annotated[
 ]
 
 
+class EmployeeSort(StrEnum):
+    """Directory sort orders (API §2.6, API-25); `name` is the default."""
+
+    NAME = "name"
+    NAME_DESC = "-name"
+    DATE_OF_JOINING = "date_of_joining"
+    DATE_OF_JOINING_DESC = "-date_of_joining"
+
+
 class Gender(StrEnum):
     FEMALE = "female"
     MALE = "male"

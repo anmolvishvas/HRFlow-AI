@@ -12,6 +12,7 @@ account are kept in clear, as hints. Audit entries record them as "changed".
 
 import uuid
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -33,6 +34,7 @@ from app.core.permissions import (
     has_permission,
     require,
 )
+from app.core.routing import Page
 from app.core.security import FieldCipher, FieldContext
 from app.modules.auth import service as auth_service
 from app.modules.auth.service import AuthDeps
@@ -47,6 +49,7 @@ from app.modules.employees.schemas import (
     EmployeeSelfView,
     EmployeeSensitiveSummary,
     EmployeeSensitiveValues,
+    EmployeeSort,
     EmployeeStatus,
     EmployeeView,
     SensitiveField,
@@ -350,3 +353,64 @@ async def get_employee(
         ):
             raise NotFound
         return EmployeeDirectoryView.model_validate(row)
+
+
+@dataclass(frozen=True, slots=True)
+class DirectoryQuery:
+    """Directory filters (API §2.6): each list matches any of its values; empty is no filter."""
+
+    search: str | None = None
+    department_ids: list[uuid.UUID] = dataclass_field(default_factory=list)
+    designation_ids: list[uuid.UUID] = dataclass_field(default_factory=list)
+    location_ids: list[uuid.UUID] = dataclass_field(default_factory=list)
+    manager_ids: list[uuid.UUID] = dataclass_field(default_factory=list)
+    statuses: list[EmployeeStatus] = dataclass_field(default_factory=list)
+
+
+ACTIVE_STATUSES = [EmployeeStatus.ACTIVE, EmployeeStatus.NOTICE]
+
+
+def _visible_statuses(principal: Principal, wanted: list[EmployeeStatus]) -> list[str] | None:
+    """The statuses to match (empty: any). Without `read_inactive` (the Employee role)
+    only active and notice employees are listed, whatever was asked for (API §5.2);
+    None when nothing asked for is visible."""
+    if has_permission(principal.roles, EMPLOYEES_DIRECTORY_READ_INACTIVE, Scope.ORG):
+        return [status.value for status in wanted]
+    allowed = [status.value for status in ACTIVE_STATUSES if not wanted or status in wanted]
+    return allowed or None
+
+
+async def list_directory(
+    deps: EmployeesDeps,
+    principal: Principal,
+    query: DirectoryQuery,
+    *,
+    sort: EmployeeSort,
+    page: int,
+    page_size: int,
+) -> Page[EmployeeDirectoryView]:
+    """The employee directory (FR-EMP-08; API-25): directory fields only, for every
+    role. `search` matches the full name, code or work email, ignoring case."""
+    require(principal.roles, EMPLOYEES_DIRECTORY_READ, Scope.ORG)
+    statuses = _visible_statuses(principal, query.statuses)
+    if statuses is None:
+        return Page(items=[], page=page, page_size=page_size, total=0)
+    filters: dict[str, list[object]] = {
+        "department_ids": list(query.department_ids),
+        "designation_ids": list(query.designation_ids),
+        "location_ids": list(query.location_ids),
+        "manager_ids": list(query.manager_ids),
+        "statuses": list(statuses),
+    }
+    async with deps.db.transaction(principal.tenant_context) as session:
+        rows, total = await repository.list_directory(
+            session,
+            principal.organisation_id,
+            search=query.search,
+            filters=filters,
+            sort=sort.value,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+    items = [EmployeeDirectoryView.model_validate(row) for row in rows]
+    return Page(items=items, page=page, page_size=page_size, total=total)

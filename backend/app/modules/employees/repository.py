@@ -305,3 +305,85 @@ async def reports_to(
         )
     ).scalar_one()
     return found
+
+
+DIRECTORY_COLUMNS = """
+    id, employee_code, first_name, last_name, work_email::text AS work_email, department_id,
+    designation_id, location_id, manager_id, employment_type, status
+"""
+# API sort value -> ORDER BY fragment; `id` last keeps pages stable.
+DIRECTORY_SORTS: Mapping[str, str] = {
+    "name": "lower(first_name), lower(coalesce(last_name, '')), id",
+    "-name": "lower(first_name) DESC, lower(coalesce(last_name, '')) DESC, id",
+    "date_of_joining": "date_of_joining, id",
+    "-date_of_joining": "date_of_joining DESC, id",
+}
+# Each filter: query value name -> condition on a bound array.
+_DIRECTORY_FILTERS: Mapping[str, str] = {
+    "department_ids": "department_id = ANY(:department_ids)",
+    "designation_ids": "designation_id = ANY(:designation_ids)",
+    "location_ids": "location_id = ANY(:location_ids)",
+    "manager_ids": "manager_id = ANY(:manager_ids)",
+    "statuses": "status = ANY(CAST(:statuses AS text[]))",
+}
+_SEARCH = """(
+    (first_name || ' ' || coalesce(last_name, '')) ILIKE :pattern ESCAPE '\\'
+    OR employee_code ILIKE :pattern ESCAPE '\\'
+    OR work_email::text ILIKE :pattern ESCAPE '\\'
+)"""
+
+
+def _like_pattern(term: str) -> str:
+    """`%term%`, with LIKE wildcards in the term matched literally."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
+async def list_directory(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    *,
+    search: str | None,
+    filters: Mapping[str, list[object]],
+    sort: str,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, object]], int]:
+    """A page of directory rows and the total. Empty filter lists are ignored."""
+    unknown = set(filters) - set(_DIRECTORY_FILTERS)
+    if unknown:
+        raise ValueError(f"Unknown directory filters: {sorted(unknown)}")
+    conditions = ["organisation_id = :organisation_id"]
+    params: dict[str, object] = {"organisation_id": organisation_id}
+    for name, values in filters.items():
+        if values:
+            conditions.append(_DIRECTORY_FILTERS[name])
+            params[name] = values
+    if search is not None:
+        conditions.append(_SEARCH)
+        params["pattern"] = _like_pattern(search)
+    where = " AND ".join(conditions)
+    rows = (
+        (
+            await session.execute(
+                # Only whitelisted fragments are formatted in; values are bound.
+                text(f"""
+                    SELECT {DIRECTORY_COLUMNS}, count(*) OVER () AS total
+                    FROM employees WHERE {where}
+                    ORDER BY {DIRECTORY_SORTS[sort]} LIMIT :limit OFFSET :offset
+                """),  # noqa: S608 - fragments from the constants above
+                {**params, "limit": limit, "offset": offset},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if rows:
+        return [dict(row) for row in rows], int(str(rows[0]["total"]))
+    total: int = (
+        await session.execute(
+            text(f"SELECT count(*) FROM employees WHERE {where}"),  # noqa: S608 - as above
+            params,
+        )
+    ).scalar_one()
+    return [], total
