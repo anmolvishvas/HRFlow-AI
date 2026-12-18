@@ -489,6 +489,23 @@ export interface paths {
         patch: operations["update_employee_api_v1_employees__employee_id__patch"];
         trace?: never;
     };
+    "/employees/{employee_id}/job-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Job History */
+        get: operations["list_job_history_api_v1_employees__employee_id__job_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{employee_id}/status": {
         parameters: {
             query?: never;
@@ -1168,6 +1185,52 @@ export interface components {
          */
         JobChangeReason: "transfer" | "promotion" | "manager_change" | "correction";
         /**
+         * JobHistoryEntry
+         * @description One `employee_job_history` entry (FR-EMP-04; API-30).
+         */
+        JobHistoryEntry: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Effective From
+             * Format: date
+             */
+            effective_from: string;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Designation Id
+             * Format: uuid
+             */
+            designation_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Manager Id */
+            manager_id: string | null;
+            employment_type: components["schemas"]["EmploymentType"];
+            /**
+             * Change Reason
+             * @enum {string}
+             */
+            change_reason: "joining" | "transfer" | "promotion" | "manager_change" | "correction";
+            /** Recorded By */
+            recorded_by: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
          * JobStatus
          * @enum {string}
          */
@@ -1343,6 +1406,17 @@ export interface components {
         Page_EmployeeDirectoryView_: {
             /** Items */
             items: components["schemas"]["EmployeeDirectoryView"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[JobHistoryEntry] */
+        Page_JobHistoryEntry_: {
+            /** Items */
+            items: components["schemas"]["JobHistoryEntry"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -2850,6 +2924,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeHRView"] | components["schemas"]["EmployeeSelfView"] | components["schemas"]["EmployeeProfileView"] | components["schemas"]["EmployeeDirectoryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_job_history_api_v1_employees__employee_id__job_history_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_JobHistoryEntry_"];
                 };
             };
             /** @description Validation Error */

@@ -243,6 +243,21 @@ class StatusChangeRequest(BaseModel):
     version: int = Field(ge=1)
 
 
+class JobHistoryEntry(BaseModel):
+    """One `employee_job_history` entry (FR-EMP-04; API-30)."""
+
+    id: uuid.UUID
+    effective_from: date
+    department_id: uuid.UUID
+    designation_id: uuid.UUID
+    location_id: uuid.UUID
+    manager_id: uuid.UUID | None
+    employment_type: EmploymentType
+    change_reason: Literal["joining", "transfer", "promotion", "manager_change", "correction"]
+    recorded_by: uuid.UUID | None
+    created_at: datetime
+
+
 class Employee(BaseModel):
     """The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."""
 

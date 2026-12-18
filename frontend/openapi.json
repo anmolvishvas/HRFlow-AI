@@ -1897,6 +1897,78 @@
         "x-permission": "employees.employee.update"
       }
     },
+    "/employees/{employee_id}/job-history": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "List Job History",
+        "operationId": "list_job_history_api_v1_employees__employee_id__job_history_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1,
+              "title": "Page"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 25,
+              "title": "Page Size"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_JobHistoryEntry_"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.job_history.read"
+      }
+    },
     "/employees/{employee_id}/status": {
       "post": {
         "tags": [
@@ -3834,6 +3906,93 @@
         "title": "JobChangeReason",
         "description": "`employee_job_history.change_reason` values HR may give; `joining` is set on create."
       },
+      "JobHistoryEntry": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "effective_from": {
+            "type": "string",
+            "format": "date",
+            "title": "Effective From"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "change_reason": {
+            "type": "string",
+            "enum": [
+              "joining",
+              "transfer",
+              "promotion",
+              "manager_change",
+              "correction"
+            ],
+            "title": "Change Reason"
+          },
+          "recorded_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recorded By"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "effective_from",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "change_reason",
+          "recorded_by",
+          "created_at"
+        ],
+        "title": "JobHistoryEntry",
+        "description": "One `employee_job_history` entry (FR-EMP-04; API-30)."
+      },
       "JobStatus": {
         "type": "string",
         "enum": [
@@ -4270,6 +4429,37 @@
           "total"
         ],
         "title": "Page[EmployeeDirectoryView]"
+      },
+      "Page_JobHistoryEntry_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobHistoryEntry"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "page_size": {
+            "type": "integer",
+            "title": "Page Size"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "title": "Page[JobHistoryEntry]"
       },
       "Page_Location_": {
         "properties": {

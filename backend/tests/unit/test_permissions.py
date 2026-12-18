@@ -15,6 +15,7 @@ from app.core.permissions import (
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_EMPLOYEE_READ,
     EMPLOYEES_EMPLOYEE_UPDATE,
+    EMPLOYEES_JOB_HISTORY_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_READ,
     EMPLOYEES_SENSITIVE_REVEAL,
@@ -73,6 +74,7 @@ def test_platform_scope_is_super_admin_only() -> None:
 OWN, TEAM, ORG = Scope.OWN, Scope.TEAM, Scope.ORG
 DIRECTORY = {(EMPLOYEES_DIRECTORY_READ, ORG), (EMPLOYEES_DIRECTORY_READ_INACTIVE, ORG)}
 RECORD_ALL = {(EMPLOYEES_EMPLOYEE_READ, scope) for scope in (ORG, TEAM, OWN)}
+HISTORY_ALL = {(EMPLOYEES_JOB_HISTORY_READ, ORG), (EMPLOYEES_JOB_HISTORY_READ, TEAM)}
 
 
 @pytest.mark.parametrize(
@@ -100,6 +102,7 @@ RECORD_ALL = {(EMPLOYEES_EMPLOYEE_READ, scope) for scope in (ORG, TEAM, OWN)}
                 (JOBS_JOB_READ, OWN),
                 *DIRECTORY,
                 *RECORD_ALL,
+                *HISTORY_ALL,
             },
         ),
         (
@@ -122,6 +125,7 @@ RECORD_ALL = {(EMPLOYEES_EMPLOYEE_READ, scope) for scope in (ORG, TEAM, OWN)}
                 (JOBS_JOB_READ, OWN),
                 *DIRECTORY,
                 *RECORD_ALL,
+                *HISTORY_ALL,
             },
         ),
         (Role.RECRUITER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN), *DIRECTORY}),
@@ -131,6 +135,7 @@ RECORD_ALL = {(EMPLOYEES_EMPLOYEE_READ, scope) for scope in (ORG, TEAM, OWN)}
                 (ORGANISATION_STRUCTURE_READ, ORG),
                 (JOBS_JOB_READ, OWN),
                 (EMPLOYEES_EMPLOYEE_READ, TEAM),
+                (EMPLOYEES_JOB_HISTORY_READ, TEAM),
                 *DIRECTORY,
             },
         ),

@@ -29,6 +29,7 @@ from app.core.permissions import (
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_EMPLOYEE_READ,
     EMPLOYEES_EMPLOYEE_UPDATE,
+    EMPLOYEES_JOB_HISTORY_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_READ,
     EMPLOYEES_SENSITIVE_REVEAL,
@@ -57,6 +58,7 @@ from app.modules.employees.schemas import (
     EmployeeSort,
     EmployeeStatus,
     EmployeeView,
+    JobHistoryEntry,
     RevealedValue,
     SensitiveField,
     StatusChangeRequest,
@@ -699,6 +701,44 @@ async def change_status(
     if ended and login is not None:
         await evict_principal(deps.auth.redis, TenantContext(organisation_id, login))
     return view
+
+
+async def list_job_history(
+    deps: EmployeesDeps,
+    principal: Principal,
+    employee_id: uuid.UUID,
+    *,
+    page: int,
+    page_size: int,
+) -> Page[JobHistoryEntry]:
+    """An employee's job history, newest first (FR-EMP-04; API §5.2, API-30).
+
+    HR Managers and Org Admins read any employee's; managers only those below them
+    in the reporting line (not their own). Others are 403; another organisation's
+    or an unknown employee is 404. Reading is not audited.
+    """
+    roles, organisation_id = principal.roles, principal.organisation_id
+    org_wide = has_permission(roles, EMPLOYEES_JOB_HISTORY_READ, Scope.ORG)
+    if not org_wide:
+        require(roles, EMPLOYEES_JOB_HISTORY_READ, Scope.TEAM)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        if await repository.employee(session, organisation_id, employee_id) is None:
+            raise NotFound
+        if not org_wide and not await _in_team(session, principal, employee_id):
+            raise Forbidden
+        rows, total = await repository.job_history(
+            session,
+            organisation_id,
+            employee_id,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+    return Page(
+        items=[JobHistoryEntry.model_validate(row) for row in rows],
+        page=page,
+        page_size=page_size,
+        total=total,
+    )
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})
