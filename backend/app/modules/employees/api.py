@@ -1,7 +1,8 @@
 """HTTP routes for employees (API §5.2).
 
 Create answers 201 with the employee and a `Location` header for its profile.
-`GET /employees/{id}` returns the view the caller may see (API-24).
+`GET /employees/{id}` returns the view the caller may see (API-24). A revealed
+Restricted value is sent with `Cache-Control: no-store` (API §5.2, API-26).
 """
 
 import uuid
@@ -15,6 +16,7 @@ from app.core.permissions import (
     EMPLOYEES_DIRECTORY_READ,
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_SENSITIVE_MANAGE,
+    EMPLOYEES_SENSITIVE_REVEAL,
 )
 from app.core.routing import (
     API_PREFIX,
@@ -36,6 +38,8 @@ from app.modules.employees.schemas import (
     EmployeeSort,
     EmployeeStatus,
     EmployeeView,
+    RevealedValue,
+    SensitiveField,
 )
 from app.modules.employees.service import DirectoryQuery, EmployeesDeps
 
@@ -123,3 +127,19 @@ async def update_sensitive(
     principal: CurrentUser,
 ) -> EmployeeSensitiveSummary:
     return await service.update_sensitive(_deps(request), principal, employee_id, body)
+
+
+@router.post(
+    "/{employee_id}/sensitive/{field}/reveal",
+    openapi_extra=declare(EMPLOYEES_SENSITIVE_REVEAL),
+)
+async def reveal_sensitive(
+    employee_id: Annotated[uuid.UUID, Path()],
+    field: Annotated[SensitiveField, Path()],
+    request: Request,
+    response: Response,
+    principal: CurrentUser,
+) -> RevealedValue:
+    revealed = await service.reveal_sensitive(_deps(request), principal, employee_id, field)
+    response.headers["Cache-Control"] = "no-store"
+    return revealed
