@@ -5,6 +5,8 @@
   read from the token; permissions are resolved on the server.
 - Opaque tokens (refresh, invite, reset): random 256-bit values, stored only
   as SHA-256 hashes.
+- Field encryption: AES-256-GCM for Restricted fields, bound to the row and
+  tenant they belong to (DATABASE §9.2, ARCHITECTURE §12.4).
 
 Pure functions with no I/O; the clock is passed in where it matters.
 """
@@ -12,6 +14,7 @@ Pure functions with no I/O; the clock is passed in where it matters.
 import hashlib
 import secrets
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -21,7 +24,10 @@ from importlib import resources
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from app.core.config import Settings
 from app.core.errors import Unauthenticated
 
 # --- Passwords -----------------------------------------------------------------
@@ -169,3 +175,75 @@ def new_opaque_token() -> str:
 def hash_opaque_token(token: str) -> bytes:
     """SHA-256 of the token, as stored in `token_hash` columns (DATABASE §5.1)."""
     return hashlib.sha256(token.encode("utf-8")).digest()
+
+
+# --- Field encryption (DATABASE §9.2, ARCHITECTURE §12.4, PRD NFR-SEC-05) ------------
+
+NONCE_BYTES = 12
+TAG_BYTES = 16
+_HEADER_BYTES = 1 + NONCE_BYTES  # key ID, then nonce
+
+
+class FieldDecryptionError(Exception):
+    """A stored value could not be decrypted: unknown key, wrong row or tampered.
+
+    The message never contains the value or key material.
+    """
+
+
+@dataclass(frozen=True, slots=True)
+class FieldContext:
+    """Where an encrypted value lives. It is the AES-GCM associated data, so a
+    ciphertext copied to another column, row or tenant fails to decrypt."""
+
+    table: str
+    column: str
+    row_id: uuid.UUID
+    organisation_id: uuid.UUID
+
+    def associated_data(self) -> bytes:
+        return f"{self.table}:{self.column}:{self.row_id}:{self.organisation_id}".encode()
+
+
+class FieldCipher:
+    """Encrypts with the active key; decrypts with any configured key (rotation).
+
+    Stored format: `key_id (1 byte) || nonce (12 bytes) || ciphertext || tag (16 bytes)`,
+    with a random nonce per value. Plaintext is UTF-8 text; callers format numbers
+    and dates as text first.
+    """
+
+    def __init__(self, keys: Mapping[int, bytes], active_key_id: int) -> None:
+        if active_key_id not in keys:
+            raise ValueError("The active key ID must be one of the keys")
+        self._active_key_id = active_key_id
+        self._ciphers = {key_id: AESGCM(key) for key_id, key in keys.items()}
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "FieldCipher":
+        return cls(settings.field_encryption_key_map, settings.field_encryption_active_key_id)
+
+    def encrypt(self, plaintext: str, context: FieldContext) -> bytes:
+        nonce = secrets.token_bytes(NONCE_BYTES)
+        sealed = self._ciphers[self._active_key_id].encrypt(
+            nonce, plaintext.encode("utf-8"), context.associated_data()
+        )
+        return bytes([self._active_key_id]) + nonce + sealed
+
+    def decrypt(self, stored: bytes, context: FieldContext) -> str:
+        if len(stored) < _HEADER_BYTES + TAG_BYTES:
+            raise FieldDecryptionError("The stored value is too short")
+        cipher = self._ciphers.get(stored[0])
+        if cipher is None:
+            raise FieldDecryptionError(f"No key with ID {stored[0]} is configured")
+        try:
+            plaintext = cipher.decrypt(
+                stored[1:_HEADER_BYTES], stored[_HEADER_BYTES:], context.associated_data()
+            )
+        except InvalidTag:
+            raise FieldDecryptionError("The value does not belong to this field") from None
+        return plaintext.decode("utf-8")
+
+    def needs_reencryption(self, stored: bytes) -> bool:
+        """True if the value was written with a key other than the active one."""
+        return stored[0] != self._active_key_id
