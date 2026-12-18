@@ -1876,6 +1876,63 @@
         "x-permission": "employees.sensitive.manage"
       }
     },
+    "/employees/{employee_id}/sensitive/{field}/reveal": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Reveal Sensitive",
+        "operationId": "reveal_sensitive_api_v1_employees__employee_id__sensitive__field__reveal_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "employee_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Employee Id"
+            }
+          },
+          {
+            "name": "field",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SensitiveField"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevealedValue"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.sensitive.reveal"
+      }
+    },
     "/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -2513,7 +2570,7 @@
         ],
         "title": "Designation"
       },
-      "EmergencyContact": {
+      "EmergencyContact-Input": {
         "properties": {
           "name": {
             "type": "string",
@@ -2529,6 +2586,36 @@
           },
           "phone": {
             "type": "string",
+            "title": "Phone",
+            "description": "E.164, such as +919876543210"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "relation",
+          "phone"
+        ],
+        "title": "EmergencyContact"
+      },
+      "EmergencyContact-Output": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "relation": {
+            "type": "string",
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Relation"
+          },
+          "phone": {
+            "type": "string",
+            "pattern": "^\\+[1-9][0-9]{6,14}$",
             "title": "Phone",
             "description": "E.164, such as +919876543210"
           }
@@ -3353,7 +3440,7 @@
           "emergency_contact": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/EmergencyContact"
+                "$ref": "#/components/schemas/EmergencyContact-Input"
               },
               {
                 "type": "null"
@@ -4297,6 +4384,31 @@
         "type": "object",
         "title": "RetentionSettings",
         "description": "Days each category is kept before the daily purge acts (DATABASE §9.6).\n\nThe defaults are the §9.6 starting values (DB-07), which are assumptions, not\nlegal advice."
+      },
+      "RevealedValue": {
+        "properties": {
+          "field": {
+            "$ref": "#/components/schemas/SensitiveField"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/components/schemas/EmergencyContact-Output"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "type": "object",
+        "required": [
+          "field",
+          "value"
+        ],
+        "title": "RevealedValue",
+        "description": "One Restricted value in plain text (API §5.2 reveal, DESIGN §8.2)."
       },
       "Role": {
         "type": "string",

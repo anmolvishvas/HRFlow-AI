@@ -240,6 +240,24 @@ async def sensitive_summary(
     return dict(row) if row is not None else None
 
 
+async def sensitive_value(
+    session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID, encrypted: str
+) -> bytes | None:
+    """One encrypted column of an employee's Restricted fields, or None if it is empty."""
+    if encrypted not in _SENSITIVE_WRITABLE or not encrypted.endswith("_enc"):
+        raise ValueError(f"Not an encrypted employee_sensitive column: {encrypted}")
+    stored: bytes | None = (
+        await session.execute(
+            text(f"""
+                SELECT {encrypted} FROM employee_sensitive
+                WHERE organisation_id = :organisation_id AND employee_id = :employee_id
+            """),  # noqa: S608 - column name checked against SENSITIVE_COLUMNS
+            {"organisation_id": organisation_id, "employee_id": employee_id},
+        )
+    ).scalar_one_or_none()
+    return stored
+
+
 async def employee(
     session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
 ) -> dict[str, object] | None:

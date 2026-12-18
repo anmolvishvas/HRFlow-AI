@@ -505,6 +505,23 @@ export interface paths {
         patch: operations["update_sensitive_api_v1_employees__employee_id__sensitive_patch"];
         trace?: never;
     };
+    "/employees/{employee_id}/sensitive/{field}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reveal Sensitive */
+        post: operations["reveal_sensitive_api_v1_employees__employee_id__sensitive__field__reveal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -711,7 +728,19 @@ export interface components {
             updated_at: string;
         };
         /** EmergencyContact */
-        EmergencyContact: {
+        "EmergencyContact-Input": {
+            /** Name */
+            name: string;
+            /** Relation */
+            relation: string;
+            /**
+             * Phone
+             * @description E.164, such as +919876543210
+             */
+            phone: string;
+        };
+        /** EmergencyContact */
+        "EmergencyContact-Output": {
             /** Name */
             name: string;
             /** Relation */
@@ -1038,7 +1067,7 @@ export interface components {
             gender?: components["schemas"]["Gender"] | null;
             /** Personal Address */
             personal_address?: string | null;
-            emergency_contact?: components["schemas"]["EmergencyContact"] | null;
+            emergency_contact?: components["schemas"]["EmergencyContact-Input"] | null;
             /** Pan */
             pan?: string | null;
             /** Uan */
@@ -1428,6 +1457,15 @@ export interface components {
              * @default 30
              */
             expired_tokens: number;
+        };
+        /**
+         * RevealedValue
+         * @description One Restricted value in plain text (API §5.2 reveal, DESIGN §8.2).
+         */
+        RevealedValue: {
+            field: components["schemas"]["SensitiveField"];
+            /** Value */
+            value: string | components["schemas"]["EmergencyContact-Output"];
         };
         /**
          * Role
@@ -2740,6 +2778,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeSensitiveSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reveal_sensitive_api_v1_employees__employee_id__sensitive__field__reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                field: components["schemas"]["SensitiveField"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevealedValue"];
                 };
             };
             /** @description Validation Error */

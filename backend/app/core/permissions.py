@@ -72,6 +72,9 @@ EMPLOYEES_DIRECTORY_READ_INACTIVE = _permission("employees.directory.read_inacti
 EMPLOYEES_EMPLOYEE_READ = _permission("employees.employee.read", Scope.ORG, Scope.TEAM, Scope.OWN)
 # PRD §14 "Employee record: sensitive": hints for HR, and the employee's own (D-11: not OA).
 EMPLOYEES_SENSITIVE_READ = _permission("employees.sensitive.read", Scope.ORG, Scope.OWN)
+# API §5.2 reveal: one Restricted value in plain text, HR any employee, the employee
+# their own (D-11: not OA); audited and rate-limited (DESIGN §8.2).
+EMPLOYEES_SENSITIVE_REVEAL = _permission("employees.sensitive.reveal", Scope.ORG, Scope.OWN)
 # PRD §14 "Employee record: sensitive" (HR full; the employee's own read comes later).
 EMPLOYEES_SENSITIVE_MANAGE = _permission("employees.sensitive.manage", Scope.ORG)
 # API §12: a job's status is visible to the user who enqueued it, OA and HR.
@@ -93,6 +96,7 @@ PERMISSIONS: Mapping[str, Permission] = {
         EMPLOYEES_EMPLOYEE_READ,
         EMPLOYEES_EMPLOYEE_CREATE,
         EMPLOYEES_SENSITIVE_READ,
+        EMPLOYEES_SENSITIVE_REVEAL,
         EMPLOYEES_SENSITIVE_MANAGE,
         JOBS_JOB_READ,
     )
@@ -127,6 +131,7 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         EMPLOYEES_EMPLOYEE_READ: _ORG,
         EMPLOYEES_EMPLOYEE_CREATE: _ORG,
         EMPLOYEES_SENSITIVE_READ: _ORG,
+        EMPLOYEES_SENSITIVE_REVEAL: _ORG,
         EMPLOYEES_SENSITIVE_MANAGE: _ORG,
         JOBS_JOB_READ: _ORG,
     },
@@ -148,6 +153,7 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         EMPLOYEES_DIRECTORY_READ: _ORG,
         EMPLOYEES_EMPLOYEE_READ: _OWN,
         EMPLOYEES_SENSITIVE_READ: _OWN,
+        EMPLOYEES_SENSITIVE_REVEAL: _OWN,
         JOBS_JOB_READ: _OWN,
     },
 }

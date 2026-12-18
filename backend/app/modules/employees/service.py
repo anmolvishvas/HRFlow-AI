@@ -17,7 +17,7 @@ from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core import audit, email
+from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor
 from app.core.auth import Principal
 from app.core.db import Database
@@ -29,6 +29,7 @@ from app.core.permissions import (
     EMPLOYEES_EMPLOYEE_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_READ,
+    EMPLOYEES_SENSITIVE_REVEAL,
     Role,
     Scope,
     has_permission,
@@ -52,6 +53,7 @@ from app.modules.employees.schemas import (
     EmployeeSort,
     EmployeeStatus,
     EmployeeView,
+    RevealedValue,
     SensitiveField,
 )
 from app.modules.organisation import service as organisation_service
@@ -64,6 +66,7 @@ STRUCTURE_UNAVAILABLE = {
 MANAGER_UNAVAILABLE = "Choose a current employee as the manager."
 PROBATION_BEFORE_JOINING = "The probation end date cannot be before the joining date."
 BORN_AFTER_JOINING = "The date of birth must be before the joining date."
+NOT_RECORDED = "This field has no value for this employee."
 HINT_LENGTH = 4
 TAKEN = {
     "employee_code": "An employee with this code already exists.",
@@ -296,6 +299,49 @@ async def update_sensitive(
                 changes=_changed(sent),
             )
         return _summary(await repository.sensitive_summary(session, organisation_id, employee_id))
+
+
+async def reveal_sensitive(
+    deps: EmployeesDeps, principal: Principal, employee_id: uuid.UUID, field: SensitiveField
+) -> RevealedValue:
+    """One Restricted field in plain text (FR-EMP-06, NFR-SEC-05; API §5.2, API-26).
+
+    HR Managers may reveal any employee's field, an employee only their own.
+    Each reveal is rate-limited per user (API §8) and audited with the field's
+    name, never its value. An empty field is 404 and is not audited; another
+    organisation's or an unknown employee is 404.
+    """
+    require(principal.roles, EMPLOYEES_SENSITIVE_REVEAL, Scope.OWN)
+    organisation_id = principal.organisation_id
+    encrypted, _ = repository.SENSITIVE_COLUMNS[field.value]
+    async with deps.db.transaction(principal.tenant_context) as session:
+        row = await repository.employee(session, organisation_id, employee_id)
+        if row is None:
+            raise NotFound
+        if row["user_id"] != principal.user_id:
+            require(principal.roles, EMPLOYEES_SENSITIVE_REVEAL, Scope.ORG)
+        # Counted before the value is read, so probing empty fields also uses the limit.
+        await ratelimit.hit(deps.auth.redis, ratelimit.REVEAL_PER_USER, str(principal.user_id))
+        stored = await repository.sensitive_value(session, organisation_id, employee_id, encrypted)
+        if stored is None:
+            raise NotFound(NOT_RECORDED)
+        plaintext = deps.cipher.decrypt(
+            stored, FieldContext("employee_sensitive", encrypted, employee_id, organisation_id)
+        )
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action="employees.sensitive.reveal",
+            entity_type="employee",
+            entity_id=employee_id,
+            changes={"field": field.value},
+        )
+    value: str | EmergencyContact = (
+        EmergencyContact.model_validate_json(plaintext)
+        if field is SensitiveField.EMERGENCY_CONTACT
+        else plaintext
+    )
+    return RevealedValue(field=field, value=value)
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})

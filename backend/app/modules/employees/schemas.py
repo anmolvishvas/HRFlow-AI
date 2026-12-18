@@ -274,3 +274,10 @@ EmployeeView = Annotated[
     EmployeeHRView | EmployeeSelfView | EmployeeProfileView | EmployeeDirectoryView,
     Field(discriminator="view"),
 ]
+
+
+class RevealedValue(BaseModel):
+    """One Restricted value in plain text (API §5.2 reveal, DESIGN §8.2)."""
+
+    field: SensitiveField
+    value: str | EmergencyContact

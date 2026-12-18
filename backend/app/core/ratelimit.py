@@ -39,6 +39,8 @@ RECOVERY_PER_IP = Rule("recovery-ip", limit=5, window_s=15 * 60, fail_closed=Tru
 RECOVERY_PER_EMAIL = Rule("recovery-email", limit=3, window_s=60 * 60, fail_closed=True)
 REFRESH_PER_USER = Rule("refresh-user", limit=30, window_s=60, fail_closed=True)
 DEFAULT_PER_USER = Rule("user", limit=300, window_s=60, fail_closed=False)
+# API §8 "Sensitive reveal"; not an auth endpoint, so it fails open (API §13).
+REVEAL_PER_USER = Rule("reveal-user", limit=30, window_s=60 * 60, fail_closed=False)
 
 # FR-AUTH-08: 5 failed logins for one email within 15 minutes lock it for 15 minutes.
 LOGIN_FAILURES_PER_EMAIL = Rule("login-failures", limit=5, window_s=15 * 60, fail_closed=True)
