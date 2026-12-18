@@ -21,6 +21,13 @@ describe('visibleNavigation', () => {
     ])
   })
 
+  it('shows the employees directory to a user who can read it', () => {
+    expect(labels((permission) => permission === 'employees.directory.read')).toEqual([
+      { heading: null, items: ['Home'] },
+      { heading: 'People ops', items: ['Employees'] },
+    ])
+  })
+
   it('leaves out a group with no permitted items', () => {
     expect(labels(() => false)).toEqual([{ heading: null, items: ['Home'] }])
   })

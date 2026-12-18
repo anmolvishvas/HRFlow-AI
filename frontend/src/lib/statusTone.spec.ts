@@ -7,6 +7,8 @@ describe('toneForStatus', () => {
     ['approved', 'success'],
     ['pending', 'warning'],
     ['suspended', 'warning'],
+    ['notice', 'warning'],
+    ['onboarding', 'info'],
     ['rejected', 'danger'],
     ['ai_draft', 'ai'],
     ['cancelled', 'neutral'],
