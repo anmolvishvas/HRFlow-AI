@@ -22,10 +22,15 @@ from app.core.auth import Principal
 from app.core.db import Database
 from app.core.errors import Conflict, FieldError, NotFound, ValidationError
 from app.core.permissions import (
+    EMPLOYEES_DIRECTORY_READ,
+    EMPLOYEES_DIRECTORY_READ_INACTIVE,
     EMPLOYEES_EMPLOYEE_CREATE,
+    EMPLOYEES_EMPLOYEE_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
+    EMPLOYEES_SENSITIVE_READ,
     Role,
     Scope,
+    has_permission,
     require,
 )
 from app.core.security import FieldCipher, FieldContext
@@ -36,9 +41,14 @@ from app.modules.employees.schemas import (
     CreateEmployeeRequest,
     EmergencyContact,
     Employee,
+    EmployeeDirectoryView,
+    EmployeeHRView,
+    EmployeeProfileView,
+    EmployeeSelfView,
     EmployeeSensitiveSummary,
     EmployeeSensitiveValues,
     EmployeeStatus,
+    EmployeeView,
     SensitiveField,
 )
 from app.modules.organisation import service as organisation_service
@@ -283,3 +293,60 @@ async def update_sensitive(
                 changes=_changed(sent),
             )
         return _summary(await repository.sensitive_summary(session, organisation_id, employee_id))
+
+
+INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})
+
+
+async def _in_team(session: AsyncSession, principal: Principal, employee_id: uuid.UUID) -> bool:
+    """Whether the employee is in the caller's reporting tree (below them)."""
+    viewer = await repository.employee_id_for_user(
+        session, principal.organisation_id, principal.user_id
+    )
+    return viewer is not None and await repository.reports_to(
+        session, principal.organisation_id, employee_id, viewer
+    )
+
+
+async def get_employee(
+    deps: EmployeesDeps, principal: Principal, employee_id: uuid.UUID
+) -> EmployeeView:
+    """An employee's profile, shaped by who asks (FR-EMP-06; API §2, API-24).
+
+    HR Managers get every field with Restricted field hints; the employee gets
+    their own profile with their hints; Org Admins, and managers for their
+    reporting tree, get job and personal fields; everyone else gets the directory
+    fields. The Employee role sees onboarding and exited employees only as
+    themselves: otherwise they are 404, like another organisation's ID.
+    """
+    require(principal.roles, EMPLOYEES_DIRECTORY_READ, Scope.ORG)
+    roles, organisation_id = principal.roles, principal.organisation_id
+    async with deps.db.transaction(principal.tenant_context) as session:
+        row = await repository.employee(session, organisation_id, employee_id)
+        if row is None:
+            raise NotFound
+
+        async def sensitive() -> EmployeeSensitiveSummary:
+            return _summary(
+                await repository.sensitive_summary(session, organisation_id, employee_id)
+            )
+
+        if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) and has_permission(
+            roles, EMPLOYEES_SENSITIVE_READ, Scope.ORG
+        ):
+            return EmployeeHRView.model_validate({**row, "sensitive": await sensitive()})
+        own = row["user_id"] == principal.user_id
+        if own and has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.OWN):
+            if has_permission(roles, EMPLOYEES_SENSITIVE_READ, Scope.OWN):
+                return EmployeeSelfView.model_validate({**row, "sensitive": await sensitive()})
+            return EmployeeProfileView.model_validate(row)
+        if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) or (
+            has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.TEAM)
+            and await _in_team(session, principal, employee_id)
+        ):
+            return EmployeeProfileView.model_validate(row)
+        if row["status"] in INACTIVE_STATUSES and not has_permission(
+            roles, EMPLOYEES_DIRECTORY_READ_INACTIVE, Scope.ORG
+        ):
+            raise NotFound
+        return EmployeeDirectoryView.model_validate(row)

@@ -93,8 +93,8 @@ def test_hr_creates_an_onboarding_employee_with_history_and_audit(
     response = create(api, token, body)
 
     assert response.status_code == 201
-    assert "location" not in response.headers
     employee = response.json()
+    assert response.headers["location"] == f"{EMPLOYEES}/{employee['id']}"
     expected = dict(body)
     expected["phone"] = "+919876543210"
     assert {key: employee[key] for key in expected} == expected

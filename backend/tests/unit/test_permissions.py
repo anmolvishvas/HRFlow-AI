@@ -9,8 +9,12 @@ from app.core.permissions import (
     AUTH_INVITE_RESEND,
     AUTH_USER_MANAGE,
     AUTH_USER_READ,
+    EMPLOYEES_DIRECTORY_READ,
+    EMPLOYEES_DIRECTORY_READ_INACTIVE,
     EMPLOYEES_EMPLOYEE_CREATE,
+    EMPLOYEES_EMPLOYEE_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
+    EMPLOYEES_SENSITIVE_READ,
     JOBS_JOB_READ,
     ORGANISATION_SETTINGS_MANAGE,
     ORGANISATION_SETTINGS_READ,
@@ -62,7 +66,9 @@ def test_platform_scope_is_super_admin_only() -> None:
     }
 
 
-OWN, ORG = Scope.OWN, Scope.ORG
+OWN, TEAM, ORG = Scope.OWN, Scope.TEAM, Scope.ORG
+DIRECTORY = {(EMPLOYEES_DIRECTORY_READ, ORG), (EMPLOYEES_DIRECTORY_READ_INACTIVE, ORG)}
+RECORD_ALL = {(EMPLOYEES_EMPLOYEE_READ, scope) for scope in (ORG, TEAM, OWN)}
 
 
 @pytest.mark.parametrize(
@@ -73,6 +79,9 @@ OWN, ORG = Scope.OWN, Scope.ORG
         # API §12: job status for the user who enqueued it (own), OA and HR (org).
         # PRD §14 "Organisation settings": OA full, HR read, others none.
         # PRD §14 "Departments, designations, locations": OA and HR full, others read.
+        # PRD §14 employees: directory for all (Employee role: active and notice only);
+        # job and personal records OA and HR (org), manager (team), employee (own);
+        # sensitive HR (org) and employee (own); create HR.
         (
             Role.ORG_ADMIN,
             {
@@ -85,6 +94,8 @@ OWN, ORG = Scope.OWN, Scope.ORG
                 (ORGANISATION_STRUCTURE_MANAGE, ORG),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
+                *DIRECTORY,
+                *RECORD_ALL,
             },
         ),
         (
@@ -97,13 +108,34 @@ OWN, ORG = Scope.OWN, Scope.ORG
                 (ORGANISATION_STRUCTURE_MANAGE, ORG),
                 (EMPLOYEES_EMPLOYEE_CREATE, ORG),
                 (EMPLOYEES_SENSITIVE_MANAGE, ORG),
+                (EMPLOYEES_SENSITIVE_READ, ORG),
+                (EMPLOYEES_SENSITIVE_READ, OWN),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
+                *DIRECTORY,
+                *RECORD_ALL,
             },
         ),
-        (Role.RECRUITER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
-        (Role.MANAGER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
-        (Role.EMPLOYEE, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
+        (Role.RECRUITER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN), *DIRECTORY}),
+        (
+            Role.MANAGER,
+            {
+                (ORGANISATION_STRUCTURE_READ, ORG),
+                (JOBS_JOB_READ, OWN),
+                (EMPLOYEES_EMPLOYEE_READ, TEAM),
+                *DIRECTORY,
+            },
+        ),
+        (
+            Role.EMPLOYEE,
+            {
+                (ORGANISATION_STRUCTURE_READ, ORG),
+                (JOBS_JOB_READ, OWN),
+                (EMPLOYEES_DIRECTORY_READ, ORG),
+                (EMPLOYEES_EMPLOYEE_READ, OWN),
+                (EMPLOYEES_SENSITIVE_READ, OWN),
+            },
+        ),
         (Role.SUPER_ADMIN, {(PLATFORM_TENANT_MANAGE, Scope.PLATFORM)}),
     ],
 )
