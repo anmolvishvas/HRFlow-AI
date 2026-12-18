@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 18 Dec 2026 (server field errors on the password pages now survive submitting with Enter).
+> **Last updated:** 18 Dec 2026 (Phase 4, part 4a: organisation settings API and tenant defaults).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -16,7 +16,7 @@
 
 | Area | State |
 |---|---|
-| Product and design documents | PRD, DESIGN, ARCHITECTURE, DATABASE, API and AGENTS docs merged and approved, except PRD D-03 and D-16 (open) |
+| Product and design documents | PRD, DESIGN, ARCHITECTURE, DATABASE, API and AGENTS docs merged and approved, except PRD D-03 (open) |
 | Application code | **Foundation only.** Backend and frontend skeletons, Docker Compose dev stack and CI exist. No HR feature, migration or deployment exists yet. |
 | Functional requirements | 144 listed below: all `Proposed` or `Out of scope` |
 | Tests, evals, measurements | None run yet |
@@ -48,7 +48,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 | ID | Requirement (short) | Priority | Status | Evidence | Notes |
 |---|---|---|---|---|---|
-| FR-EMP-01 | Organisation settings: name, logo, time zone, financial year start, working days, default currency (INR) | MUST | Proposed | — | |
+| FR-EMP-01 | Organisation settings: name, logo, time zone, financial year start, working days, default currency (INR) | MUST | Partial | `backend/tests/integration/test_organisation_settings.py` | `GET`/`PATCH /organisation/settings` (OA change, HR read; others 403; audited) for time zone, financial year start, working days, with currency read-only (INR). Every new tenant gets default settings. Missing: name and logo (`GET`/`PATCH /organisation`, needs the files service; API-19) and the settings screen. |
 | FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Proposed | — | |
 | FR-EMP-03 | Employee record with these field groups: identity (code, name, work email), job (department, designation, l… | MUST | Proposed | — | |
 | FR-EMP-04 | Employee lifecycle status: `onboarding → active → notice → exited` | MUST | Proposed | — | |
@@ -151,7 +151,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-LLM-04 | Structured-output validation: on a schema failure, retry once with the validation error; if it still fails… | MUST | Proposed | — | |
 | FR-LLM-05 | Prompt templates are version-controlled files with an identifier and a version | MUST | Proposed | — | |
 | FR-LLM-06 | LLM call log per call: tenant, user, feature, provider, model, prompt version, input/output token counts, l… | MUST | Proposed | — | |
-| FR-LLM-07 | Per-tenant AI controls: master on/off, per-feature on/off, monthly token budget with a soft warning (80%) a… | MUST | Proposed | — | |
+| FR-LLM-07 | Per-tenant AI controls: master on/off, per-feature on/off, monthly token budget with a soft warning (80%) a… | MUST | Proposed | — | New tenants get the default settings (AI on, no feature overrides, 2,000,000 tokens a month; PRD D-16), but nothing reads or changes them yet. |
 | FR-LLM-08 | PII minimisation: the data each feature may send is declared in an allow-list | MUST | Proposed | — | |
 | FR-LLM-09 | AI usage dashboard for Org Admin (per tenant) and Super Admin (aggregate only) | SHOULD | Proposed | — | |
 | FR-LLM-10 | Deterministic test doubles for providers in automated tests | MUST | Proposed | — | |
@@ -247,7 +247,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-CMP-02 | Employee "My data" view: all personal data held about them, exportable as JSON/CSV | SHOULD | Proposed | — | |
 | FR-CMP-03 | Data deletion or anonymisation for exited employees and rejected candidates after the retention period, run… | SHOULD | Proposed | — | |
 | FR-CMP-04 | The product states that it is *designed with India's Digital Personal Data Protection Act, 2023 principles… | MUST | Proposed | — | |
-| FR-ADM-01 | Org Admin settings: organisation profile, users and roles, leave and attendance settings, payroll settings… | MUST | Proposed | — | |
+| FR-ADM-01 | Org Admin settings: organisation profile, users and roles, leave and attendance settings, payroll settings… | MUST | Partial | `backend/tests/integration/test_organisation_settings.py`, `backend/tests/integration/test_user_management.py` | APIs for users and roles (FR-AUTH-06) and for organisation settings: leave year start, attendance thresholds (full and half day minutes), LOP proration and retention periods (DATABASE §9.6). Missing: organisation profile, AI settings (FR-LLM-07), automation rules, and every settings screen. |
 | FR-ADM-02 | Super Admin console: tenants, platform health (service status, queue depth), aggregate AI usage | MUST | Partial | `backend/tests/integration/test_platform_tenants.py` | Tenants API done (see FR-AUTH-11). The console lists, creates, suspends and reactivates tenants (see FR-AUTH-11). Missing: `GET /platform/health`, `GET /platform/ai-usage` and their screens. |
 
 ## Success criteria and measurements (PRD §19.3)
@@ -275,26 +275,24 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | CI (lint, types, tests, isolation, E2E, audits) | Partial | On every PR: ruff, mypy strict, pytest (real Postgres, Redis and Mailpit), ESLint, Prettier, vue-tsc, Vitest, build, backend image build, public-env check, Compose validation, pip-audit, pnpm audit (high). Migrations are applied, reversed and re-applied; the isolation suite (RLS coverage of every table, organisations isolation) runs with pytest. E2E: `make e2e` runs the Playwright journeys (J1 so far) with axe checks against a fresh database, Redis, Mailpit, the real api and worker (part 3i-6); failure screenshots are kept 7 days. Branch protection: owner to enable (README). |
 | Database migrations, RLS, roles | Partial | Roles `hrflow_owner`, `hrflow_app`, `hrflow_platform` (no BYPASSRLS); Alembic as owner; `app_current_org()`, `app_current_user()`, `set_updated_at()`; `organisations` with forced RLS and its DATABASE §8.3 policies; registry test fails on any table without RLS. Tests: `tests/isolation/`, `tests/integration/test_migrations.py`. The app opens every transaction through `Database.transaction(TenantContext)` (`SET LOCAL` via `set_config`), and Super Admin queries through a separate `PlatformDatabase` (`tests/integration/test_tenant_transactions.py`). Migration 0002 adds `users`, `user_roles`, `organisation_settings` and `files` with forced RLS and composite tenant foreign keys; the isolation suite runs cross-tenant read, insert, update, delete and move attempts against every registered tenant table, plus cross-tenant foreign-key attempts (`tests/isolation/test_tenant_isolation.py`). Migration 0003 adds `audit_logs` (app role INSERT and SELECT only, checked by `test_app_role_grants_match_the_registry`) and `background_jobs`; `core/audit.record` writes entries in the caller's transaction with sensitive fields recorded only as "changed" (`tests/integration/test_audit.py`). `background_jobs` is used by `core/jobs` (see Background jobs). Platform-level audit events and platform jobs (`organisation_id` NULL) are not yet reachable by any role; the platform role gets access with the platform module. Migration 0004 adds `refresh_tokens` and `user_tokens` (no app grant; reached only through nine `SECURITY DEFINER` auth functions with a fixed search path, checked by `test_security_definer_functions_are_the_listed_ones`) and `privacy_acknowledgements`. Migration 0005 adds a tenth definer function, `jobs_stale_queued` (DB-11), with a SELECT-only `jobs_definer` owner policy on `background_jobs`. Migration 0006 adds `email_outbox` (tenant table, registered in the isolation suite; DB-12). Migration 0007 adds an eleventh definer function, `email_due_outbox` (DB-13), with a SELECT-only `email_definer` owner policy. `purge_expired` (DATABASE §8.5) is not built yet. |
 | Background jobs (ARCHITECTURE §10.9, API §2.5) | Partial | SAQ behind `core/jobs` (A-01 as amended, ADR 0014). `enqueue` writes the `background_jobs` row in the caller's transaction (idempotency key per organisation and job type); `dispatch` queues the job's IDs after commit and logs, without raising, if Redis is down. `app/worker.py` claims the row in the job's tenant context, runs the handler for its type, retries up to 3 attempts with backoff and stores only a safe error summary. `GET /jobs/{id}` (`jobs.job.read`: own for every role, org for OA and HR; other users' and other organisations' jobs return 404). Tests: `tests/integration/test_jobs.py`. A sweep in the worker (cron, every minute) re-dispatches tenant jobs still `queued` after 2 minutes, at most 500 per run, through the definer function `jobs_stale_queued` (migration 0005, DB-11; `tests/integration/test_job_sweep.py`). Missing: no job types are registered yet (the email sender is the first); a job cancelled by its timeout stays `running` (see Known limitations). |
-| Synthetic seed data (3 tenants) | Partial | `make seed` creates 3 fictional organisations with the platform role, idempotently, and is refused in production (`tests/integration/test_seed.py`). Settings, users, employees and history are added by later phases through their services. |
+| Synthetic seed data (3 tenants) | Partial | `make seed` creates 3 fictional organisations with the platform role and their default settings through the organisation service, idempotently, and is refused in production (`tests/integration/test_seed.py`). Users, employees and history are added by later phases through their services. |
 | Deployment (VM, Caddy, GHCR) | Proposed | |
 | Backups and restore test | Proposed | |
 
 ## Known limitations
 
-- The dev API (`compose.dev.yml`) runs uvicorn with its default access log, which writes request paths in full, including the invite token in `GET /auth/invites/{token}` (AGENTS §8.2). The app's own request log records only the route template. To be fixed in its own PR.
-- On the Reset password, Accept invite and Change password pages, a server field error (for example "Your current password is incorrect.") disappears when the form is submitted with Enter from a field: focus moves to the error summary and the blur check clears it. Clicking the button keeps it. The Create tenant dialog keeps server errors until the field changes (`useServerFieldErrors`); the other pages get the same fix in their own PR.
 - Reloading the Reset password or Accept invite page after opening an emailed link shows the invalid-link state, because the page removes the token from the address bar; opening the email link again works.
-- The working endpoints are sign-in, password recovery, invites, users and roles, `/me`, the privacy notice and job status. Only sign-in, sign-out, password recovery, invite acceptance, change password, the privacy notice and tenant management have screens so far. Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
+- The working endpoints are sign-in, password recovery, invites, users and roles, `/me`, the privacy notice, organisation settings and job status. Only sign-in, sign-out, password recovery, invite acceptance, change password, the privacy notice and tenant management have screens so far. Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
 - Super Admins cannot use forgot or reset: a Super Admin who loses the password needs an operator with database access. Their `last_login_at` is not recorded.
 - Background jobs: a job that SAQ cancels on its timeout is retried by SAQ, but if its last attempt times out the `background_jobs` row stays `running`. A job whose dispatch failed waits up to about 3 minutes for the sweep.
 - Email: a send interrupted during its fifth and last attempt stays `sending` (it is not sent again, and not marked `failed`).
 - Password recovery: a forgot request for an active account does a little more work (a token and an outbox row) than one for an unknown email, so response times differ by a few milliseconds. The answer itself is identical; not yet measured.
 - Invites: because emails are unique across organisations (DB-01), inviting an address that has an account in another organisation returns 409, which tells the Org Admin that the address is registered somewhere (API-14).
-- Creating a tenant does not yet create its defaults (`organisation_settings`, leave types, salary components; DATABASE §11.2): each arrives with the module that owns it (API-18).
+- Creating a tenant creates its default settings, but not yet its leave types or salary components (DATABASE §11.2): each arrives with the module that owns it (API-18). A tenant created before part 4a has no settings row, so its settings answer 404; `make db-reset` (or `make seed` for the demo tenants) fixes a local database.
 - `pnpm audit` reports 4 moderate-severity advisories in development dependencies (CI fails only on high or critical); to be reviewed when dependencies are next upgraded.
 
 ## Open decisions
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
-- PRD **D-16**: monthly LLM budget amount.
+- API **API-19** (organisation settings details) and DATABASE **DB-16** (tenant default settings and retention keys): pending the owner's approval.
 - **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.

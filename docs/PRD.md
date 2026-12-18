@@ -1,7 +1,7 @@
 # HRFlow AI — Product Requirements Document (PRD)
 
 > **Working name:** HRFlow AI — An Intelligent Human Resource Management and Workforce Intelligence Platform Powered by Generative AI, Large Language Models and Autonomous AI Agents
-> **Document status:** v0.4 — all decisions in §17 approved as recommended (16 Dec 2026), except D-03 and D-16, which need input from the owner
+> **Document status:** v0.4 — all decisions in §17 approved as recommended (16 Dec 2026), except D-03, which needs input from the owner. D-16 was decided by the owner on 18 Dec 2026
 > **Date:** 16 Dec 2026
 > **Owner:** Project author (solo developer)
 > **Context:** MCA Semester 4 Major Project, Parul University. Independent project built outside any employer; it contains no confidential employer information and must never reference any.
@@ -871,7 +871,7 @@ Every tenant-owned entity carries `id` (UUID), `organisation_id`, `created_at`, 
 
 ## 17. Decisions
 
-Approved as recommended by the owner on 16 Dec 2026, except **D-03** and **D-16**, which need input from the owner and remain open.
+Approved as recommended by the owner on 16 Dec 2026, except **D-03**, which needs input from the owner and remains open. **D-16** was decided by the owner on 18 Dec 2026.
 
 | ID | Decision | Outcome |
 |---|---|---|
@@ -890,7 +890,7 @@ Approved as recommended by the owner on 16 Dec 2026, except **D-03** and **D-16*
 | D-13 | Manager visibility of attrition risk | ✅ **Approved** (16 Dec 2026): team aggregate only. |
 | D-14 | Decision brief gives no recommendation | ✅ **Approved** (16 Dec 2026): facts and policy only; no recommendation. |
 | D-15 | Background job library | ✅ **Decided** (ARCHITECTURE A-01, 16 Dec 2026): SAQ behind an `enqueue()` wrapper (amended from arq, which requires an old redis-py). Not Celery. |
-| D-16 | Monthly LLM budget cap | ⏳ **Open:** needs an amount from the owner. |
+| D-16 | Monthly LLM budget cap | ✅ **Decided** (18 Dec 2026): 2,000,000 tokens per tenant per month, the default `ai_monthly_token_budget` every new tenant gets (FR-LLM-07). An Org Admin can change it in the AI settings. |
 | D-17 | Vue component library | ✅ **Decided** (DESIGN D-D5, 16 Dec 2026): Reka UI primitives plus TanStack Table, styled with Tailwind. |
 | D-18 | Email provider | ✅ **Approved** (16 Dec 2026): a transactional provider with a free tier; Mailpit for development. The specific provider is chosen at deployment setup. |
 | D-19 | Cloud host | ✅ **Approved** (16 Dec 2026): a single VM with Docker Compose and self-hosted Postgres with nightly backups (ARCHITECTURE A-07, A-08). The specific cloud provider is chosen at deployment setup. |
