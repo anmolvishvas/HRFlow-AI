@@ -485,7 +485,8 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /** Update Employee */
+        patch: operations["update_employee_api_v1_employees__employee_id__patch"];
         trace?: never;
     };
     "/employees/{employee_id}/sensitive": {
@@ -1144,6 +1145,12 @@ export interface components {
             roles: components["schemas"]["Role"][];
         };
         /**
+         * JobChangeReason
+         * @description `employee_job_history.change_reason` values HR may give; `joining` is set on create.
+         * @enum {string}
+         */
+        JobChangeReason: "transfer" | "promotion" | "manager_change" | "correction";
+        /**
          * JobStatus
          * @enum {string}
          */
@@ -1557,6 +1564,35 @@ export interface components {
             title?: string | null;
             /** Level */
             level?: number | null;
+        };
+        /**
+         * UpdateEmployeeRequest
+         * @description HR changes to personal and job fields (API §5.2, API-27). Fields left out keep
+         *     their value. A job change needs `change_reason` and `effective_from`.
+         */
+        UpdateEmployeeRequest: {
+            /** Version */
+            version: number;
+            /** First Name */
+            first_name?: string | null;
+            /** Last Name */
+            last_name?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Probation End Date */
+            probation_end_date?: string | null;
+            /** Department Id */
+            department_id?: string | null;
+            /** Designation Id */
+            designation_id?: string | null;
+            /** Location Id */
+            location_id?: string | null;
+            /** Manager Id */
+            manager_id?: string | null;
+            employment_type?: components["schemas"]["EmploymentType"] | null;
+            change_reason?: components["schemas"]["JobChangeReason"] | null;
+            /** Effective From */
+            effective_from?: string | null;
         };
         /** UpdateLocationRequest */
         UpdateLocationRequest: {
@@ -2743,6 +2779,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeHRView"] | components["schemas"]["EmployeeSelfView"] | components["schemas"]["EmployeeProfileView"] | components["schemas"]["EmployeeDirectoryView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_employee_api_v1_employees__employee_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateEmployeeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
                 };
             };
             /** @description Validation Error */

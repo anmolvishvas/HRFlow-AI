@@ -186,6 +186,48 @@ class CreateEmployeeRequest(BaseModel):
     )
 
 
+class JobChangeReason(StrEnum):
+    """`employee_job_history.change_reason` values HR may give; `joining` is set on create."""
+
+    TRANSFER = "transfer"
+    PROMOTION = "promotion"
+    MANAGER_CHANGE = "manager_change"
+    CORRECTION = "correction"
+
+
+# Fields that may be left out of an update but not cleared with `null`.
+REQUIRED_ON_UPDATE = (
+    "first_name", "department_id", "designation_id", "location_id", "employment_type",
+)  # fmt: skip
+
+
+class UpdateEmployeeRequest(BaseModel):
+    """HR changes to personal and job fields (API §5.2, API-27). Fields left out keep
+    their value. A job change needs `change_reason` and `effective_from`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version: int = Field(ge=1)
+    first_name: PersonName | None = None
+    last_name: PersonName | None = None
+    phone: Phone | None = None
+    probation_end_date: date | None = None
+    department_id: uuid.UUID | None = None
+    designation_id: uuid.UUID | None = None
+    location_id: uuid.UUID | None = None
+    manager_id: uuid.UUID | None = None
+    employment_type: EmploymentType | None = None
+    change_reason: JobChangeReason | None = None
+    effective_from: date | None = None
+
+    @field_validator(*REQUIRED_ON_UPDATE, mode="before")
+    @classmethod
+    def _not_cleared(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("This field cannot be empty.")
+        return value
+
+
 class Employee(BaseModel):
     """The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."""
 

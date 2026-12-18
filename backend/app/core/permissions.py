@@ -64,6 +64,8 @@ ORGANISATION_STRUCTURE_READ = _permission("organisation.structure.read", Scope.O
 ORGANISATION_STRUCTURE_MANAGE = _permission("organisation.structure.manage", Scope.ORG)
 # PRD §14 "Create, exit employee" (HR only, H1); API §5.2, FR-EMP-03.
 EMPLOYEES_EMPLOYEE_CREATE = _permission("employees.employee.create", Scope.ORG)
+# PRD §14 "Employee record: job and personal" (HR full); API §5.2, FR-EMP-05.
+EMPLOYEES_EMPLOYEE_UPDATE = _permission("employees.employee.update", Scope.ORG)
 # PRD §14 "Employee directory (non-sensitive)": every role. The Employee role sees only
 # active and notice employees (API §5.2); `read_inactive` adds onboarding and exited.
 EMPLOYEES_DIRECTORY_READ = _permission("employees.directory.read", Scope.ORG)
@@ -95,6 +97,7 @@ PERMISSIONS: Mapping[str, Permission] = {
         EMPLOYEES_DIRECTORY_READ_INACTIVE,
         EMPLOYEES_EMPLOYEE_READ,
         EMPLOYEES_EMPLOYEE_CREATE,
+        EMPLOYEES_EMPLOYEE_UPDATE,
         EMPLOYEES_SENSITIVE_READ,
         EMPLOYEES_SENSITIVE_REVEAL,
         EMPLOYEES_SENSITIVE_MANAGE,
@@ -130,6 +133,7 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         EMPLOYEES_DIRECTORY_READ_INACTIVE: _ORG,
         EMPLOYEES_EMPLOYEE_READ: _ORG,
         EMPLOYEES_EMPLOYEE_CREATE: _ORG,
+        EMPLOYEES_EMPLOYEE_UPDATE: _ORG,
         EMPLOYEES_SENSITIVE_READ: _ORG,
         EMPLOYEES_SENSITIVE_REVEAL: _ORG,
         EMPLOYEES_SENSITIVE_MANAGE: _ORG,

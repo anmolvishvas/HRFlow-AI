@@ -15,6 +15,7 @@ from app.core.auth import CurrentUser
 from app.core.permissions import (
     EMPLOYEES_DIRECTORY_READ,
     EMPLOYEES_EMPLOYEE_CREATE,
+    EMPLOYEES_EMPLOYEE_UPDATE,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_REVEAL,
 )
@@ -40,6 +41,7 @@ from app.modules.employees.schemas import (
     EmployeeView,
     RevealedValue,
     SensitiveField,
+    UpdateEmployeeRequest,
 )
 from app.modules.employees.service import DirectoryQuery, EmployeesDeps
 
@@ -117,6 +119,18 @@ async def get_employee(
     employee_id: Annotated[uuid.UUID, Path()], request: Request, principal: CurrentUser
 ) -> EmployeeView:
     return await service.get_employee(_deps(request), principal, employee_id)
+
+
+@router.patch("/{employee_id}", openapi_extra=declare(EMPLOYEES_EMPLOYEE_UPDATE))
+async def update_employee(
+    employee_id: Annotated[uuid.UUID, Path()],
+    body: UpdateEmployeeRequest,
+    request: Request,
+    principal: CurrentUser,
+) -> Employee:
+    return await service.update_employee(
+        _deps(request), principal, employee_id, body, now=datetime.now(UTC)
+    )
 
 
 @router.patch("/{employee_id}/sensitive", openapi_extra=declare(EMPLOYEES_SENSITIVE_MANAGE))
