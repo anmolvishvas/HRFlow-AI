@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 18 Dec 2026 (Phase 4, part 4j: job history).
+> **Last updated:** 18 Dec 2026 (Phase 4, part 4k: org chart).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -56,7 +56,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-EMP-06 | Field-level access: sensitive fields (statutory, bank, salary, DOB, address) visible only to HR Manager and… | MUST | Partial | `backend/tests/integration/test_employee_profile_api.py`, `backend/tests/integration/test_employee_sensitive_api.py`, `backend/tests/integration/test_employee_reveal_api.py` | `GET /employees/{id}` returns role-shaped views: HR every field with hints, the employee their own profile with their hints, OA and managers (reporting tree) job and personal fields, others directory fields; fields outside a view are not serialised (API-24). Only HR sets Restricted fields; responses give hints, never values. `POST /employees/{id}/sensitive/{field}/reveal` returns one value in plain text to HR (any employee) or the employee (their own), with `Cache-Control: no-store`, audited with the field name only and limited to 30 per user per hour (API-26). Missing: masking and reveal in the UI, and the screens. |
 | FR-EMP-07 | Employee self-service edits: contact and emergency details apply directly | SHOULD | Partial | `backend/tests/integration/test_employee_update_api.py` | `PATCH /employees/{id}` lets an employee change their own phone and emergency contact directly; other fields and other employees are 403; the emergency contact is stored encrypted and audited as "changed" (API-28). Missing: change requests for address, bank and statutory details (H16), and the screens. |
 | FR-EMP-08 | Directory with search and filters (name, department, location), showing non-sensitive fields only | MUST | Partial | `backend/tests/integration/test_employee_directory_api.py` | API done: `GET /employees` (every role) with search over name, code and work email, filters by department, designation, location, manager and status, sort by name or joining date, paged; directory fields only; the Employee role lists active and notice employees only (API-25). Missing: the directory screen. |
-| FR-EMP-09 | Org chart view built from reporting lines | SHOULD | Proposed | — | |
+| FR-EMP-09 | Org chart view built from reporting lines | SHOULD | Partial | `backend/tests/integration/test_employee_org_chart_api.py` | API done: `GET /employees/org-chart` (every role) returns active and notice employees with name, designation title and manager, for the organisation or a subtree, capped at 2,000 nodes (API-31). Missing: the org chart screen. |
 | FR-EMP-10 | Employee documents: upload and view (offer letter, ID proof), with per-document visibility (HR-only, or HR… | SHOULD | Proposed | — | |
 | FR-EMP-11 | Bulk import of employees via CSV with per-row validation errors (dry-run preview, then commit) | SHOULD | Proposed | — | |
 | FR-EMP-12 | Audit: every create, update or exit of an employee record, recording which fields changed (old and new valu… | MUST | Partial | `backend/tests/integration/test_employees_api.py`, `backend/tests/integration/test_employee_sensitive_api.py` | Creating an employee is audited with the values set, and Restricted fields as "changed" on create and on `PATCH /employees/{id}/sensitive`. Missing: updates and exits (no such routes yet). |
@@ -293,5 +293,6 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 ## Open decisions
 
+- API **API-31**: org chart (flat node list, statuses shown, size cap).
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.

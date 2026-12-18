@@ -1745,6 +1745,62 @@
         "x-permission": "employees.employee.create"
       }
     },
+    "/employees/org-chart": {
+      "get": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Org Chart",
+        "operationId": "org_chart_api_v1_employees_org_chart_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "root_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Root Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgChart"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-permission": "employees.directory.read"
+      }
+    },
     "/employees/{employee_id}": {
       "get": {
         "tags": [
@@ -4254,6 +4310,66 @@
         ],
         "title": "MeResponse",
         "description": "The signed-in user (API §5.1). `permissions` are for display only: the server\nchecks every call."
+      },
+      "OrgChart": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OrgChartNode"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "title": "OrgChart",
+        "description": "The org chart as a flat list of nodes; `truncated` when it hit the size cap."
+      },
+      "OrgChartNode": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "designation": {
+            "type": "string",
+            "title": "Designation"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "designation",
+          "manager_id"
+        ],
+        "title": "OrgChartNode",
+        "description": "One person in the org chart (FR-EMP-09; API-31). `manager_id` points at a node\nin the same chart, or is a root when it is null or outside the chart."
       },
       "OrganisationSettings": {
         "properties": {

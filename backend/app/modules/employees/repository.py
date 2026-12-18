@@ -289,6 +289,48 @@ async def job_history(
     return [dict(row) for row in rows], total
 
 
+# Active and notice employees: the whole organisation, or a root and everyone below it.
+_CHART_ALL = (
+    "SELECT id FROM employees WHERE organisation_id = :o AND status IN ('active', 'notice')"
+)
+_CHART_SUBTREE = """
+    WITH RECURSIVE tree (id) AS (
+        SELECT id FROM employees
+        WHERE organisation_id = :o AND id = :root AND status IN ('active', 'notice')
+        UNION
+        SELECT e.id FROM employees e JOIN tree ON e.manager_id = tree.id
+        WHERE e.organisation_id = :o AND e.status IN ('active', 'notice')
+    )
+    SELECT id FROM tree
+"""
+
+
+async def org_chart(
+    session: AsyncSession, organisation_id: uuid.UUID, root_id: uuid.UUID | None, *, limit: int
+) -> list[dict[str, object]]:
+    """Active and notice employees, or those at and below `root_id`, sorted by name
+    with the root first. The walk down follows `manager_id`; UNION stops on a cycle."""
+    scope = _CHART_ALL if root_id is None else _CHART_SUBTREE
+    rows = (
+        (
+            await session.execute(
+                text(f"""
+                    SELECT id, first_name, last_name, designation_id, manager_id
+                    FROM employees
+                    WHERE organisation_id = :o AND id IN ({scope})
+                    ORDER BY (id = :root) IS TRUE DESC, lower(first_name),
+                             lower(coalesce(last_name, '')), id
+                    LIMIT :limit
+                """),  # noqa: S608 - fixed fragments
+                {"o": organisation_id, "root": root_id, "limit": limit},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(row) for row in rows]
+
+
 async def latest_job_change(
     session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
 ) -> date | None:

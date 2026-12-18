@@ -243,6 +243,23 @@ class StatusChangeRequest(BaseModel):
     version: int = Field(ge=1)
 
 
+class OrgChartNode(BaseModel):
+    """One person in the org chart (FR-EMP-09; API-31). `manager_id` points at a node
+    in the same chart, or is a root when it is null or outside the chart."""
+
+    id: uuid.UUID
+    name: str
+    designation: str
+    manager_id: uuid.UUID | None
+
+
+class OrgChart(BaseModel):
+    """The org chart as a flat list of nodes; `truncated` when it hit the size cap."""
+
+    items: list[OrgChartNode]
+    truncated: bool
+
+
 class JobHistoryEntry(BaseModel):
     """One `employee_job_history` entry (FR-EMP-04; API-30)."""
 
