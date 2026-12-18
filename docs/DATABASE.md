@@ -488,7 +488,7 @@ erDiagram
 | [T] [A] [D] | | | | |
 | name | citext | N | UNIQUE (organisation_id, name) WHERE deleted_at IS NULL | |
 | code | text | Y | | |
-| head_employee_id | uuid | Y | → employees; added by the `employees` migration `[DB-17]` | |
+| head_employee_id | uuid | Y | → employees; added by the `employees` migration (0011) `[DB-17]` | |
 
 #### `designations` — FR-EMP-02, FR-SKL-03
 | Column | Type | Null | Constraints / notes | Class |
@@ -524,21 +524,21 @@ Names, titles and cities are 1–120 characters, and `departments.code` 1–20 `
 |---|---|---|---|---|
 | [T] [A] [V] | | | | |
 | user_id | uuid | Y | → users; UNIQUE. NULL until a login exists. | |
-| employee_code | text | N | UNIQUE (organisation_id, employee_code) | |
-| first_name, last_name | text | N / Y | | P |
+| employee_code | text | N | UNIQUE (organisation_id, employee_code); 1–30 characters `[DB-18]` | |
+| first_name, last_name | text | N / Y | 1–100 characters each `[DB-18]` | P |
 | work_email | citext | N | UNIQUE (organisation_id, work_email) | P |
-| phone | text | Y | E.164 format; masked in the UI (DESIGN §8.2) | P |
+| phone | text | Y | E.164 format (`CHECK` on `^\+[1-9][0-9]{6,14}$`) `[DB-18]`; masked in the UI (DESIGN §8.2) | P |
 | department_id | uuid | N | → departments | |
 | designation_id | uuid | N | → designations | |
 | location_id | uuid | N | → locations | |
 | manager_id | uuid | Y | → employees. `CHECK (manager_id <> id)`; **cycles are prevented in the service** (recursive check, FR-EMP-05) | |
 | employment_type | text | N | `full_time`, `part_time`, `contract`, `intern` | |
-| status | text | N | `onboarding`, `active`, `notice`, `exited` | |
+| status | text | N | `onboarding`, `active`, `notice`, `exited`; default `onboarding` | |
 | date_of_joining | date | N | | |
 | probation_end_date | date | Y | ≥ date_of_joining | |
-| exit_date | date | Y | Required when status = `exited` (CHECK) | C |
+| exit_date | date | Y | Required when status = `exited` (CHECK); may be set earlier as the planned last day while on `notice`; ≥ date_of_joining `[DB-18]` | C |
 | exit_reason | text | Y | | C |
-| leave_policy_id | uuid | Y | → leave_policies; NULL = the organisation's default policy | |
+| leave_policy_id | uuid | Y | → leave_policies; NULL = the organisation's default policy. Added by the `leave_policies` migration, because that table does not exist yet `[DB-18]` | |
 
 #### `employee_sensitive` — FR-EMP-03/06, NFR-SEC-05 (1:1, all Restricted)
 | Column | Type | Null | Constraints / notes | Class |
@@ -569,7 +569,9 @@ Names, titles and cities are 1–120 characters, and `departments.code` 1–20 `
 | change_reason | text | N | `joining`, `transfer`, `promotion`, `manager_change`, `correction` | |
 | recorded_by | uuid | Y | → users | |
 
-A row is written by the employee service whenever a job attribute changes. The current values also stay on `employees` for simple reads; history is append-only.
+A row is written by the employee service whenever a job attribute changes. The current values also stay on `employees` for simple reads; history is append-only: the app role has INSERT and SELECT only, and the table has no `updated_at` `[DB-18]`.
+
+Indexes on `employees`: (organisation_id, status, department_id) for directory filters and (organisation_id, manager_id) for reporting lines `[DB-18]`. Hints in `employee_sensitive` are at most 4 characters (CHECK).
 
 #### `employee_documents` — FR-EMP-10, FR-AUTO-01 (document expiry)
 | Column | Type | Null | Constraints / notes | Class |
@@ -1692,3 +1694,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-15 | Tenant overview and create rollback (migration 0009) | `platform.v_tenant_overview` (schema `platform`) with user counts per organisation, owned by `hrflow_owner` with a SELECT-only `overview_definer` policy on `organisations`, so the platform role needs no grant on `users`. `DELETE` on `organisations` for `hrflow_platform`: creating a tenant writes the organisation (platform role) and then the first Org Admin invite (app role) in two transactions; if the second fails, the service deletes the new, empty organisation. Approved by the owner on 17 Dec 2026. |
 | DB-16 | Tenant default settings and retention keys (§5.1, §9.6, §11.2) | The columns with no database default get their values from the organisation service when a tenant is created: `lop_proration_method` `calendar_days`, `ai_features` `{}` (every feature follows the master switch), `ai_monthly_token_budget` 2,000,000 (PRD D-16) and `retention_days` with the §9.6 values under the keys listed there (8 years stored as 2922 days). Retention values are limited to 1–3660 days so a typo cannot keep data indefinitely. No migration: the table is unchanged. Approved by the owner on 18 Dec 2026. |
 | DB-17 | Organisation structure tables (migration 0010, §5.2) | (1) `departments.head_employee_id` and its foreign key are added by the `employees` migration, because the table it references does not exist yet. (2) The unique names are partial unique indexes on active rows (`WHERE deleted_at IS NULL`), so a soft-deleted name can be reused; `citext` makes them case-insensitive. (3) Extra checks: names, titles and cities 1–120 characters, `departments.code` 1–20, `state_code` and `country_code` two capital letters. The list of valid state codes lives in code, not in a CHECK, because it changes (for example the 2020 merger into `DH`). Approved by the owner on 18 Dec 2026. |
+| DB-18 | Employee tables (migration 0011, §5.3) | (1) `employees.leave_policy_id` is added by the `leave_policies` migration, because the table it references does not exist yet (the same approach as DB-17 (1)). (2) `exit_date` is required once the status is `exited`, and may be set while on `notice` as the planned last day, rather than being allowed only for `exited`; it must not be before `date_of_joining`. (3) Extra checks: `version` ≥ 1, `employee_code` 1–30 characters, names 1–100, `phone` in E.164 form, the listed values for `employment_type`, `status` and `change_reason`, and hints of at most 4 characters. (4) `employee_job_history` is append-only (app role INSERT and SELECT only) and has no `updated_at`. (5) Indexes (organisation_id, status, department_id) and (organisation_id, manager_id). **Pending the owner's approval.** |

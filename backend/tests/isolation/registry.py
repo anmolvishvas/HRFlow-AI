@@ -18,11 +18,16 @@ TENANT_TABLES: frozenset[str] = frozenset(
         "departments",
         "designations",
         "locations",
+        "employees",
+        "employee_sensitive",
+        "employee_job_history",
     }
 )
 
 # Tenant tables the app role may only INSERT and SELECT (DATABASE §8.1).
-APPEND_ONLY_TABLES: frozenset[str] = frozenset({"audit_logs", "privacy_acknowledgements"})
+APPEND_ONLY_TABLES: frozenset[str] = frozenset(
+    {"audit_logs", "privacy_acknowledgements", "employee_job_history"}
+)
 
 # Every table grant of the platform role (DATABASE §8.1): no employee data, ever.
 # audit_logs only for platform events (organisation_id NULL), through its policy (DB-14).
