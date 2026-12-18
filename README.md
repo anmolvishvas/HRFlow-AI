@@ -79,7 +79,8 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 | `make format` | Apply Ruff and Prettier formatting |
 | `make type` | mypy `--strict`, vue-tsc |
 | `make test` | pytest (against real Postgres and Redis, in the `hrflow_test` database) and Vitest |
-| `make check` | Everything CI runs: lint, type, test |
+| `make e2e` | Playwright journeys with axe checks against a real stack: a fresh `hrflow_e2e` database, the api on port 8100, the worker and the web app on port 5174 (apart from `make dev`'s ports). Needs Docker, uv, pnpm and Chromium (`cd frontend && pnpm exec playwright install chromium`). Extra arguments go to `playwright test` (`infra/scripts/e2e.sh --headed`) |
+| `make check` | Lint, type and test (CI also runs `make e2e`) |
 
 After changing an endpoint or schema, refresh the frontend's API types (CI fails if they are stale):
 

@@ -127,3 +127,36 @@ jobs:
       - name: Node dependency audit (high and critical)
         working-directory: frontend
         run: pnpm audit --audit-level high
+
+  e2e:
+    name: E2E (Playwright journeys with axe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Local placeholders only: the whole stack lives and dies inside this job.
+      - run: cp .env.example .env
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - working-directory: backend
+        run: uv sync --frozen
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - working-directory: frontend
+        run: pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium
+      - run: make e2e
+      # Failure screenshots only (traces are off); the data in them is synthetic.
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: |
+            frontend/test-results/
+            frontend/playwright-report/
+          retention-days: 7

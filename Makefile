@@ -6,7 +6,7 @@ COMPOSE := docker compose --env-file .env -f infra/compose/compose.yml -f infra/
 BACKEND := cd backend && uv run --env-file ../.env
 FRONTEND := cd frontend && pnpm
 
-.PHONY: help env dev up down logs services migrate seed bootstrap db-reset install lint format type test check \
+.PHONY: help env dev up down logs services migrate seed bootstrap db-reset install lint format type test e2e check \
         backend-lint backend-format backend-type backend-test \
         frontend-lint frontend-format frontend-type frontend-test frontend-build
 
@@ -52,7 +52,9 @@ lint: backend-lint frontend-lint ## Lint backend and frontend
 format: backend-format frontend-format ## Format backend and frontend
 type: backend-type frontend-type ## Type-check backend and frontend
 test: backend-test frontend-test ## Run all tests (needs `make services`; uses the <db>_test database)
-check: lint type test ## Everything CI runs
+e2e: env ## Run the Playwright journeys against a fresh e2e database (needs Docker, uv, pnpm)
+	infra/scripts/e2e.sh
+check: lint type test ## Lint, type and test (CI also runs e2e)
 
 backend-lint:
 	$(BACKEND) ruff check .

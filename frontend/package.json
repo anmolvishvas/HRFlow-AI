@@ -13,8 +13,8 @@
     "preview": "vite preview",
     "type-check": "vue-tsc --build",
     "lint": "eslint . --max-warnings 0",
-    "format": "prettier --write src",
-    "format:check": "prettier --check src",
+    "format": "prettier --write src e2e playwright.config.ts",
+    "format:check": "prettier --check src e2e playwright.config.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "api:generate": "openapi-typescript openapi.json --output src/api/schema.d.ts"
@@ -32,6 +32,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^6.1.1",

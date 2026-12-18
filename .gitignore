@@ -20,6 +20,9 @@ node_modules/
 dist/
 coverage/
 *.tsbuildinfo
+# Playwright output (make e2e)
+test-results/
+playwright-report/
 
 # Editors and OS
 .vscode/
