@@ -137,6 +137,57 @@ def make_location(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
     )
 
 
+def make_employee(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    employee_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO employees (organisation_id, employee_code, first_name, work_email,
+                                   department_id, designation_id, location_id,
+                                   employment_type, date_of_joining)
+            VALUES (:org_id, :code, 'Asha', :email, :department, :designation, :location,
+                    'full_time', DATE '2026-01-05')
+            RETURNING id
+        """),
+        {
+            "org_id": org_id,
+            "code": f"E-{uuid.uuid4().hex[:8]}",
+            "email": f"employee-{uuid.uuid4().hex[:12]}@example.test",
+            "department": make_department(connection, org_id),
+            "designation": make_designation(connection, org_id),
+            "location": make_location(connection, org_id),
+        },
+    ).scalar_one()
+    return employee_id
+
+
+def make_employee_sensitive(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    employee_id = make_employee(connection, org_id)
+    connection.execute(
+        text("""
+            INSERT INTO employee_sensitive (employee_id, organisation_id, pan_enc, pan_hint)
+            VALUES (:employee_id, :org_id, :ciphertext, '234F')
+        """),
+        {"employee_id": employee_id, "org_id": org_id, "ciphertext": bytes(40)},
+    )
+    return employee_id
+
+
+def make_employee_job_history(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    employee_id = make_employee(connection, org_id)
+    history_id: uuid.UUID = connection.execute(
+        text("""
+            INSERT INTO employee_job_history (organisation_id, employee_id, effective_from,
+                                              department_id, designation_id, location_id,
+                                              employment_type, change_reason)
+            SELECT organisation_id, id, date_of_joining, department_id, designation_id,
+                   location_id, employment_type, 'joining'
+            FROM employees WHERE id = :employee_id
+            RETURNING id
+        """),
+        {"employee_id": employee_id},
+    ).scalar_one()
+    return history_id
+
+
 FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "users": make_user,
     "user_roles": make_user_role,
@@ -149,4 +200,7 @@ FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "departments": make_department,
     "designations": make_designation,
     "locations": make_location,
+    "employees": make_employee,
+    "employee_sensitive": make_employee_sensitive,
+    "employee_job_history": make_employee_job_history,
 }

@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from tests.isolation.factories import FACTORIES, make_file, make_user
+from tests.isolation.factories import FACTORIES, make_employee, make_file, make_user
 from tests.isolation.registry import APPEND_ONLY_TABLES, TENANT_TABLES
 
 pytestmark = pytest.mark.usefixtures("clean_database")
@@ -198,3 +198,61 @@ def test_org_structure_cannot_record_an_actor_from_another_organisation(
                 text(f"UPDATE {table} SET {column} = :user_b WHERE id = :row_id"),
                 {"user_b": user_b, "row_id": row_id},
             )
+
+
+@pytest.mark.parametrize(
+    ("table", "column", "target", "constraint"),
+    [
+        ("employees", "department_id", "departments", "fk_employees_department"),
+        ("employees", "designation_id", "designations", "fk_employees_designation"),
+        ("employees", "location_id", "locations", "fk_employees_location"),
+        ("employees", "manager_id", "employees", "fk_employees_manager"),
+        ("employees", "user_id", "users", "fk_employees_user"),
+        ("departments", "head_employee_id", "employees", "fk_departments_head_employee"),
+    ],
+)
+def test_an_employee_link_cannot_point_at_another_organisation(
+    tenants: TwoTenants, app_engine: Engine, table: str, column: str, target: str, constraint: str
+) -> None:
+    with tenant(app_engine, tenants.org_b) as connection:
+        target_b = FACTORIES[target](connection, tenants.org_b)
+    with tenant(app_engine, tenants.org_a) as connection:
+        row_id = FACTORIES[table](connection, tenants.org_a)
+    with (
+        pytest.raises(IntegrityError, match=constraint),
+        tenant(app_engine, tenants.org_a) as connection,
+    ):
+        connection.execute(
+            text(f"UPDATE {table} SET {column} = :target WHERE id = :row_id"),
+            {"target": target_b, "row_id": row_id},
+        )
+
+
+@pytest.mark.parametrize(
+    ("statement", "constraint"),
+    [
+        (
+            "INSERT INTO employee_sensitive (employee_id, organisation_id)"
+            " VALUES (:employee_b, :org_a)",
+            "fk_employee_sensitive_employee",
+        ),
+        (
+            "INSERT INTO employee_job_history (organisation_id, employee_id, effective_from, "
+            "department_id, designation_id, location_id, employment_type, change_reason) "
+            "SELECT :org_a, :employee_b, DATE '2026-02-01', department_id, designation_id, "
+            "location_id, 'full_time', 'transfer' FROM employees WHERE organisation_id = :org_a "
+            "LIMIT 1",
+            "fk_employee_job_history_employee",
+        ),
+    ],
+)
+def test_employee_records_cannot_belong_to_another_organisations_employee(
+    tenants: TwoTenants, app_engine: Engine, statement: str, constraint: str
+) -> None:
+    with tenant(app_engine, tenants.org_b) as connection:
+        employee_b = make_employee(connection, tenants.org_b)
+    with (
+        pytest.raises(IntegrityError, match=constraint),
+        tenant(app_engine, tenants.org_a) as connection,
+    ):
+        connection.execute(text(statement), {"employee_b": employee_b, "org_a": tenants.org_a})
