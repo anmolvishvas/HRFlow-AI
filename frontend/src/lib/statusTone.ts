@@ -20,6 +20,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   waiting: 'warning',
   draft: 'warning',
   on_notice: 'warning',
+  notice: 'warning',
   suspended: 'warning',
   exception: 'warning',
   partial: 'warning',
@@ -32,6 +33,7 @@ const STATUS_TONES: Readonly<Record<string, Tone>> = {
   // Info
   full_time: 'info',
   probation: 'info',
+  onboarding: 'info',
   // AI
   ai_draft: 'ai',
   agent_draft: 'ai',

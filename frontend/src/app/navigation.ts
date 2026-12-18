@@ -3,7 +3,7 @@
  * users who hold its route's `meta.permission`. Items are added here as their
  * screens are built; a group with no visible items is not rendered.
  */
-import { Building2, House } from '@lucide/vue'
+import { Building2, House, Users } from '@lucide/vue'
 import type { Component } from 'vue'
 import type { Router } from 'vue-router'
 
@@ -22,6 +22,10 @@ export interface NavGroup {
 
 export const NAVIGATION: NavGroup[] = [
   { heading: null, items: [{ label: 'Home', route: 'home', icon: House }] },
+  {
+    heading: 'People ops',
+    items: [{ label: 'Employees', route: 'employees', icon: Users }],
+  },
   {
     heading: 'Platform',
     items: [{ label: 'Tenants', route: 'platform-tenants', icon: Building2 }],
