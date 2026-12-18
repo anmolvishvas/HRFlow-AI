@@ -1512,6 +1512,53 @@
         "x-permission": "organisation.structure.manage"
       }
     },
+    "/employees": {
+      "post": {
+        "tags": [
+          "employees"
+        ],
+        "summary": "Create Employee",
+        "operationId": "create_employee_api_v1_employees_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEmployeeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Employee"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "x-permission": "employees.employee.create"
+      }
+    },
     "/jobs/{job_id}": {
       "get": {
         "tags": [
@@ -1874,6 +1921,121 @@
         ],
         "title": "CreateDesignationRequest"
       },
+      "CreateEmployeeRequest": {
+        "properties": {
+          "employee_code": {
+            "type": "string",
+            "maxLength": 30,
+            "minLength": 1,
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "maxLength": 254,
+            "minLength": 3,
+            "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+            "title": "Work Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "E.164, such as +919876543210"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "date_of_joining": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Joining"
+          },
+          "probation_end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probation End Date"
+          },
+          "invite": {
+            "type": "boolean",
+            "title": "Invite",
+            "description": "Also create a login with the Employee role and email an invite",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "employee_code",
+          "first_name",
+          "work_email",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "employment_type",
+          "date_of_joining"
+        ],
+        "title": "CreateEmployeeRequest",
+        "description": "FR-EMP-03 identity and job fields. Restricted fields are set separately."
+      },
       "CreateLocationRequest": {
         "properties": {
           "name": {
@@ -2023,6 +2185,195 @@
           "updated_at"
         ],
         "title": "Designation"
+      },
+      "Employee": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "employee_code": {
+            "type": "string",
+            "title": "Employee Code"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          },
+          "last_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Name"
+          },
+          "work_email": {
+            "type": "string",
+            "title": "Work Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "department_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Department Id"
+          },
+          "designation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Designation Id"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Location Id"
+          },
+          "manager_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manager Id"
+          },
+          "employment_type": {
+            "$ref": "#/components/schemas/EmploymentType"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EmployeeStatus"
+          },
+          "date_of_joining": {
+            "type": "string",
+            "format": "date",
+            "title": "Date Of Joining"
+          },
+          "probation_end_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probation End Date"
+          },
+          "exit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Date"
+          },
+          "exit_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Reason"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "employee_code",
+          "first_name",
+          "last_name",
+          "work_email",
+          "phone",
+          "department_id",
+          "designation_id",
+          "location_id",
+          "manager_id",
+          "employment_type",
+          "status",
+          "date_of_joining",
+          "probation_end_date",
+          "exit_date",
+          "exit_reason",
+          "user_id",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "Employee",
+        "description": "The HR view of an employee's identity and job fields (FR-EMP-03, FR-EMP-06)."
+      },
+      "EmployeeStatus": {
+        "type": "string",
+        "enum": [
+          "onboarding",
+          "active",
+          "notice",
+          "exited"
+        ],
+        "title": "EmployeeStatus",
+        "description": "Matches the CHECK on `employees.status` (FR-EMP-04)."
+      },
+      "EmploymentType": {
+        "type": "string",
+        "enum": [
+          "full_time",
+          "part_time",
+          "contract",
+          "intern"
+        ],
+        "title": "EmploymentType",
+        "description": "Matches the CHECK on `employees.employment_type`."
       },
       "ForgotPasswordRequest": {
         "properties": {

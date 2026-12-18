@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 18 Dec 2026 (Phase 4, part 4d-1: employee tables).
+> **Last updated:** 18 Dec 2026 (Phase 4, part 4d-2: employee creation).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -49,8 +49,8 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | ID | Requirement (short) | Priority | Status | Evidence | Notes |
 |---|---|---|---|---|---|
 | FR-EMP-01 | Organisation settings: name, logo, time zone, financial year start, working days, default currency (INR) | MUST | Partial | `backend/tests/integration/test_organisation_settings.py` | `GET`/`PATCH /organisation/settings` (OA change, HR read; others 403; audited) for time zone, financial year start, working days, with currency read-only (INR). Every new tenant gets default settings. Missing: name and logo (`GET`/`PATCH /organisation`, needs the files service; API-19) and the settings screen. |
-| FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Partial | `backend/tests/integration/test_org_structure_api.py`, `backend/tests/integration/test_org_structure_tables.py`, `backend/tests/isolation/` | API done: list (every role), create, change and soft delete (OA and HR; others 403; other organisations' rows 404; audited), names unique among active rows (migration 0010). Missing: the "blocked while in use" check (the employees table now exists; the check arrives with the employee API), setting the department head (the column exists since migration 0011), the screens, and a check of the state code list against the ISO source. |
-| FR-EMP-03 | Employee record with these field groups: identity (code, name, work email), job (department, designation, l… | MUST | Partial | `backend/tests/integration/test_employee_tables.py`, `backend/tests/isolation/` | Tables only (migration 0011): `employees`, `employee_sensitive` (encrypted Restricted fields with 4-character hints) and `employee_job_history`, with checks, composite tenant foreign keys and RLS (DB-18). Missing: the API, the screens and the seed. |
+| FR-EMP-02 | CRUD for departments, designations and locations (soft delete; blocked while in use) | MUST | Partial | `backend/tests/integration/test_org_structure_api.py`, `backend/tests/integration/test_org_structure_tables.py`, `backend/tests/isolation/` | API done: list (every role), create, change and soft delete (OA and HR; others 403; other organisations' rows 404; audited), names unique among active rows (migration 0010). Missing: the "blocked while in use" check (not built: `organisation` may not read `employees`, ARCHITECTURE §4.2, so it needs a design decision), setting the department head (the column exists since migration 0011), the screens, and a check of the state code list against the ISO source. |
+| FR-EMP-03 | Employee record with these field groups: identity (code, name, work email), job (department, designation, l… | MUST | Partial | `backend/tests/integration/test_employees_api.py`, `backend/tests/integration/test_employee_tables.py`, `backend/tests/isolation/` | `POST /employees` (HR only; others 403) creates an `onboarding` employee with identity and job fields, a `joining` history entry and an audit entry, and can invite them with the Employee role (API-22). Tables: migration 0011 (DB-18). Missing: Restricted fields on create (part 4d-3), reading and changing employees, the screens and the seed. |
 | FR-EMP-04 | Employee lifecycle status: `onboarding → active → notice → exited` | MUST | Partial | `backend/tests/integration/test_employee_tables.py`, `backend/tests/isolation/` | Statuses and the exit-date rule are enforced by the table (migration 0011). Missing: the lifecycle transitions in the service, the API and the screens. |
 | FR-EMP-05 | Reporting line with cycle prevention (an employee cannot report to themselves or to a descendant) | MUST | Partial | `backend/tests/integration/test_employee_tables.py`, `backend/tests/isolation/` | The table rejects an employee reporting to themselves (migration 0011). Missing: the cycle check in the service (a manager who reports to the employee), the API and the screens. |
 | FR-EMP-06 | Field-level access: sensitive fields (statutory, bank, salary, DOB, address) visible only to HR Manager and… | MUST | Proposed | — | |
@@ -59,7 +59,7 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 | FR-EMP-09 | Org chart view built from reporting lines | SHOULD | Proposed | — | |
 | FR-EMP-10 | Employee documents: upload and view (offer letter, ID proof), with per-document visibility (HR-only, or HR… | SHOULD | Proposed | — | |
 | FR-EMP-11 | Bulk import of employees via CSV with per-row validation errors (dry-run preview, then commit) | SHOULD | Proposed | — | |
-| FR-EMP-12 | Audit: every create, update or exit of an employee record, recording which fields changed (old and new valu… | MUST | Proposed | — | |
+| FR-EMP-12 | Audit: every create, update or exit of an employee record, recording which fields changed (old and new valu… | MUST | Partial | `backend/tests/integration/test_employees_api.py` | Creating an employee is audited with the values set. Missing: updates and exits (no such routes yet). |
 
 ### Module 3 — Attendance & Leave
 
@@ -294,4 +294,5 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 ## Open decisions
 
 - PRD **D-03**: feedback from the 12 Dec analysis review.
+- API **API-22**: creating employees (permission, references as 422, conflicts as 409, invite in the same transaction).
 - **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.

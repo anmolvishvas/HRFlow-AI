@@ -745,26 +745,57 @@ async def _create_invite(
     now: datetime,
 ) -> uuid.UUID:
     async with deps.db.transaction(context) as session:
-        user_id = await repository.insert_invited_user(session, context.organisation_id, address)
-        if user_id is None:
-            raise Conflict(EMAIL_TAKEN)
-        await repository.grant_roles(
+        user_id = await invite_in_transaction(
+            deps,
             session,
-            organisation_id=context.organisation_id,
-            user_id=user_id,
+            context,
+            address=address,
             roles=roles,
-            granted_by=invited_by,
-        )
-        await _send_invite(deps, session, context, user_id=user_id, invited_by=invited_by, now=now)
-        await audit.record(
-            session,
+            invited_by=invited_by,
             actor=actor,
-            action="auth.user.invite",
-            entity_type="user",
-            entity_id=user_id,
-            changes={"roles": roles},
+            now=now,
         )
     await email.nudge_sender(deps.queue)
+    return user_id
+
+
+async def invite_in_transaction(
+    deps: AuthDeps,
+    session: AsyncSession,
+    context: TenantContext,
+    *,
+    address: str,
+    roles: list[str],
+    invited_by: uuid.UUID | None,
+    actor: AuditActor,
+    now: datetime,
+) -> uuid.UUID:
+    """Create an invited user with `roles`, queue the invite email and audit it, all
+    in the caller's transaction, so they commit or roll back with the caller's change.
+
+    Used by `employees` to invite a new employee (API §5.2, API-22). The caller
+    checks its own permission, and calls `email.nudge_sender` after committing.
+    Raises `Conflict` if the address already has an account in any organisation.
+    """
+    user_id = await repository.insert_invited_user(session, context.organisation_id, address)
+    if user_id is None:
+        raise Conflict(EMAIL_TAKEN)
+    await repository.grant_roles(
+        session,
+        organisation_id=context.organisation_id,
+        user_id=user_id,
+        roles=roles,
+        granted_by=invited_by,
+    )
+    await _send_invite(deps, session, context, user_id=user_id, invited_by=invited_by, now=now)
+    await audit.record(
+        session,
+        actor=actor,
+        action="auth.user.invite",
+        entity_type="user",
+        entity_id=user_id,
+        changes={"roles": roles},
+    )
     return user_id
 
 

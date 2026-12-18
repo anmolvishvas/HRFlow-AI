@@ -150,7 +150,7 @@ async def update_settings(
 # --- Departments, designations and locations (FR-EMP-02; API §5.2) -----------------
 # Every signed-in tenant user reads them; Org Admins and HR Managers change them.
 # Deleting is a soft delete. FR-EMP-02 blocks deleting a row employees still use;
-# that check arrives with the employees tables.
+# that check is not built yet.
 
 
 @dataclass(frozen=True, slots=True)
@@ -272,3 +272,28 @@ async def delete_structure(
             entity_type=kind.entity,
             entity_id=str(row_id),
         )
+
+
+async def inactive_structure(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    *,
+    department_id: uuid.UUID,
+    designation_id: uuid.UUID,
+    location_id: uuid.UUID,
+) -> list[str]:
+    """The fields whose department, designation or location is unknown, deleted or
+    another organisation's, in that order; empty when all three are usable.
+
+    Runs in the caller's transaction (used by `employees`, API-22).
+    """
+    references = (
+        ("department_id", DEPARTMENT, department_id),
+        ("designation_id", DESIGNATION, designation_id),
+        ("location_id", LOCATION, location_id),
+    )
+    return [
+        field
+        for field, kind, row_id in references
+        if await repository.active_row(session, kind.spec, organisation_id, row_id) is None
+    ]
