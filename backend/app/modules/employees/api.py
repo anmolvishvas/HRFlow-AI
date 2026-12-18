@@ -8,7 +8,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Request, Response, status
+from fastapi import APIRouter, Depends, Path, Query, Request, Response, status
 
 from app.core.auth import CurrentUser
 from app.core.permissions import (
@@ -16,18 +16,28 @@ from app.core.permissions import (
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_SENSITIVE_MANAGE,
 )
-from app.core.routing import API_PREFIX, declare
+from app.core.routing import (
+    API_PREFIX,
+    DEFAULT_PAGE_SIZE,
+    MAX_PAGE_SIZE,
+    Page,
+    declare,
+    only_query_params,
+)
 from app.core.security import FieldCipher
 from app.modules.auth.service import AuthDeps
 from app.modules.employees import service
 from app.modules.employees.schemas import (
     CreateEmployeeRequest,
     Employee,
+    EmployeeDirectoryView,
     EmployeeSensitiveSummary,
     EmployeeSensitiveValues,
+    EmployeeSort,
+    EmployeeStatus,
     EmployeeView,
 )
-from app.modules.employees.service import EmployeesDeps
+from app.modules.employees.service import DirectoryQuery, EmployeesDeps
 
 router = APIRouter(prefix=f"{API_PREFIX}/employees", tags=["employees"])
 
@@ -44,6 +54,44 @@ def _deps(request: Request) -> EmployeesDeps:
             queue=state.queue,
         ),
         cipher=FieldCipher.from_settings(state.settings),
+    )
+
+
+IdFilter = Annotated[list[uuid.UUID] | None, Query()]
+DIRECTORY_PARAMS = (
+    "q", "department_id", "designation_id", "location_id", "manager_id", "status", "sort",
+    "page", "page_size",
+)  # fmt: skip
+
+
+@router.get(
+    "",
+    dependencies=[Depends(only_query_params(*DIRECTORY_PARAMS))],
+    openapi_extra=declare(EMPLOYEES_DIRECTORY_READ),
+)
+async def list_employees(
+    request: Request,
+    principal: CurrentUser,
+    q: Annotated[str | None, Query(min_length=2, max_length=100)] = None,
+    department_id: IdFilter = None,
+    designation_id: IdFilter = None,
+    location_id: IdFilter = None,
+    manager_id: IdFilter = None,
+    status_filter: Annotated[list[EmployeeStatus] | None, Query(alias="status")] = None,
+    sort: EmployeeSort = EmployeeSort.NAME,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+) -> Page[EmployeeDirectoryView]:
+    query = DirectoryQuery(
+        search=q,
+        department_ids=department_id or [],
+        designation_ids=designation_id or [],
+        location_ids=location_id or [],
+        manager_ids=manager_id or [],
+        statuses=status_filter or [],
+    )
+    return await service.list_directory(
+        _deps(request), principal, query, sort=sort, page=page, page_size=page_size
     )
 
 

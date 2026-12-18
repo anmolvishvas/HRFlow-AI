@@ -460,7 +460,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Employees */
+        get: operations["list_employees_api_v1_employees_get"];
         put?: never;
         /** Create Employee */
         post: operations["create_employee_api_v1_employees_post"];
@@ -1050,6 +1051,12 @@ export interface components {
             bank_ifsc?: string | null;
         };
         /**
+         * EmployeeSort
+         * @description Directory sort orders (API §2.6, API-25); `name` is the default.
+         * @enum {string}
+         */
+        EmployeeSort: "name" | "-name" | "date_of_joining" | "-date_of_joining";
+        /**
          * EmployeeStatus
          * @description Matches the CHECK on `employees.status` (FR-EMP-04).
          * @enum {string}
@@ -1272,6 +1279,17 @@ export interface components {
         Page_Designation_: {
             /** Items */
             items: components["schemas"]["Designation"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+        };
+        /** Page[EmployeeDirectoryView] */
+        Page_EmployeeDirectoryView_: {
+            /** Items */
+            items: components["schemas"]["EmployeeDirectoryView"][];
             /** Page */
             page: number;
             /** Page Size */
@@ -2584,6 +2602,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Location"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_employees_api_v1_employees_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                department_id?: string[] | null;
+                designation_id?: string[] | null;
+                location_id?: string[] | null;
+                manager_id?: string[] | null;
+                status?: components["schemas"]["EmployeeStatus"][] | null;
+                sort?: components["schemas"]["EmployeeSort"];
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_EmployeeDirectoryView_"];
                 };
             };
             /** @description Validation Error */
