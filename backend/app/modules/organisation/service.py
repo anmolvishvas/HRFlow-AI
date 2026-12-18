@@ -9,23 +9,30 @@ same row but are served by the AI administration endpoints (API §6.1).
 import uuid
 from dataclasses import dataclass
 
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import audit
 from app.core.audit import AuditActor
 from app.core.auth import Principal
 from app.core.db import Database
-from app.core.errors import FieldError, NotFound, ValidationError
+from app.core.errors import Conflict, FieldError, NotFound, ValidationError
 from app.core.permissions import (
     ORGANISATION_SETTINGS_MANAGE,
     ORGANISATION_SETTINGS_READ,
+    ORGANISATION_STRUCTURE_MANAGE,
+    ORGANISATION_STRUCTURE_READ,
     Scope,
     require,
 )
+from app.core.routing import Page
 from app.core.tenancy import TenantContext
 from app.modules.organisation import repository
-from app.modules.organisation.repository import SettingsRow
+from app.modules.organisation.repository import NameTaken, SettingsRow, StructureTable
 from app.modules.organisation.schemas import (
+    Department,
+    Designation,
+    Location,
     LopProrationMethod,
     OrganisationSettings,
     RetentionSettings,
@@ -138,3 +145,130 @@ async def update_settings(
             changes=audit.summarise_changes({field: before[field] for field in changes}, changes),
         )
         return _view(await _current(session))
+
+
+# --- Departments, designations and locations (FR-EMP-02; API §5.2) -----------------
+# Every signed-in tenant user reads them; Org Admins and HR Managers change them.
+# Deleting is a soft delete. FR-EMP-02 blocks deleting a row employees still use;
+# that check arrives with the employees tables.
+
+
+@dataclass(frozen=True, slots=True)
+class StructureKind[T: BaseModel]:
+    spec: StructureTable
+    view: type[T]
+    entity: str
+
+
+DEPARTMENT = StructureKind(repository.DEPARTMENTS, Department, "department")
+DESIGNATION = StructureKind(repository.DESIGNATIONS, Designation, "designation")
+LOCATION = StructureKind(repository.LOCATIONS, Location, "location")
+
+
+def _name_taken(kind: StructureKind[BaseModel]) -> Conflict:
+    return Conflict(f"A {kind.entity} with this {kind.spec.name_column} already exists.")
+
+
+async def list_structure[T: BaseModel](
+    deps: OrganisationDeps,
+    principal: Principal,
+    kind: StructureKind[T],
+    *,
+    page: int,
+    page_size: int,
+) -> Page[T]:
+    """Active rows, by name (FR-EMP-02)."""
+    require(principal.roles, ORGANISATION_STRUCTURE_READ, Scope.ORG)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        rows, total = await repository.list_rows(
+            session,
+            kind.spec,
+            principal.organisation_id,
+            limit=page_size,
+            offset=(page - 1) * page_size,
+        )
+    items = [kind.view.model_validate(row) for row in rows]
+    return Page(items=items, page=page, page_size=page_size, total=total)
+
+
+async def create_structure[T: BaseModel](
+    deps: OrganisationDeps, principal: Principal, kind: StructureKind[T], body: BaseModel
+) -> T:
+    """Add a row (FR-EMP-02). A name used by an active row is a 409. Audited."""
+    require(principal.roles, ORGANISATION_STRUCTURE_MANAGE, Scope.ORG)
+    values = body.model_dump()
+    async with deps.db.transaction(principal.tenant_context) as session:
+        try:
+            row = await repository.insert_row(
+                session, kind.spec, principal.organisation_id, values, actor=principal.user_id
+            )
+        except NameTaken as error:
+            raise _name_taken(kind) from error
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action=f"organisation.{kind.entity}.create",
+            entity_type=kind.entity,
+            entity_id=str(row["id"]),
+            changes={key: value for key, value in values.items() if value is not None},
+        )
+    return kind.view.model_validate(row)
+
+
+async def update_structure[T: BaseModel](
+    deps: OrganisationDeps,
+    principal: Principal,
+    kind: StructureKind[T],
+    row_id: uuid.UUID,
+    body: BaseModel,
+) -> T:
+    """Change the fields sent (FR-EMP-02). Sending the current values changes
+    nothing and writes no audit entry. Another organisation's or a deleted row is 404."""
+    require(principal.roles, ORGANISATION_STRUCTURE_MANAGE, Scope.ORG)
+    sent = body.model_dump(exclude_unset=True)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        current = await repository.active_row(session, kind.spec, principal.organisation_id, row_id)
+        if current is None:
+            raise NotFound
+        changes = {field: value for field, value in sent.items() if current[field] != value}
+        if not changes:
+            return kind.view.model_validate(current)
+        try:
+            row = await repository.update_row(
+                session,
+                kind.spec,
+                principal.organisation_id,
+                row_id,
+                changes,
+                actor=principal.user_id,
+            )
+        except NameTaken as error:
+            raise _name_taken(kind) from error
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action=f"organisation.{kind.entity}.update",
+            entity_type=kind.entity,
+            entity_id=str(row_id),
+            changes=audit.summarise_changes({f: current[f] for f in changes}, changes),
+        )
+    return kind.view.model_validate(row)
+
+
+async def delete_structure(
+    deps: OrganisationDeps, principal: Principal, kind: StructureKind[BaseModel], row_id: uuid.UUID
+) -> None:
+    """Soft-delete a row (FR-EMP-02). Unknown, deleted or another organisation's is 404."""
+    require(principal.roles, ORGANISATION_STRUCTURE_MANAGE, Scope.ORG)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        if not await repository.soft_delete(
+            session, kind.spec, principal.organisation_id, row_id, actor=principal.user_id
+        ):
+            raise NotFound
+        await audit.record(
+            session,
+            actor=_actor(principal),
+            action=f"organisation.{kind.entity}.delete",
+            entity_type=kind.entity,
+            entity_id=str(row_id),
+        )

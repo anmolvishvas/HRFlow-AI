@@ -12,6 +12,8 @@ from app.core.permissions import (
     JOBS_JOB_READ,
     ORGANISATION_SETTINGS_MANAGE,
     ORGANISATION_SETTINGS_READ,
+    ORGANISATION_STRUCTURE_MANAGE,
+    ORGANISATION_STRUCTURE_READ,
     PERMISSIONS,
     PLATFORM_TENANT_MANAGE,
     ROLE_GRANTS,
@@ -68,6 +70,7 @@ OWN, ORG = Scope.OWN, Scope.ORG
         # API §5.1: resend invite is OA and HR.
         # API §12: job status for the user who enqueued it (own), OA and HR (org).
         # PRD §14 "Organisation settings": OA full, HR read, others none.
+        # PRD §14 "Departments, designations, locations": OA and HR full, others read.
         (
             Role.ORG_ADMIN,
             {
@@ -76,6 +79,8 @@ OWN, ORG = Scope.OWN, Scope.ORG
                 (AUTH_INVITE_RESEND, ORG),
                 (ORGANISATION_SETTINGS_READ, ORG),
                 (ORGANISATION_SETTINGS_MANAGE, ORG),
+                (ORGANISATION_STRUCTURE_READ, ORG),
+                (ORGANISATION_STRUCTURE_MANAGE, ORG),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
             },
@@ -86,13 +91,15 @@ OWN, ORG = Scope.OWN, Scope.ORG
                 (AUTH_USER_READ, ORG),
                 (AUTH_INVITE_RESEND, ORG),
                 (ORGANISATION_SETTINGS_READ, ORG),
+                (ORGANISATION_STRUCTURE_READ, ORG),
+                (ORGANISATION_STRUCTURE_MANAGE, ORG),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
             },
         ),
-        (Role.RECRUITER, {(JOBS_JOB_READ, OWN)}),
-        (Role.MANAGER, {(JOBS_JOB_READ, OWN)}),
-        (Role.EMPLOYEE, {(JOBS_JOB_READ, OWN)}),
+        (Role.RECRUITER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
+        (Role.MANAGER, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
+        (Role.EMPLOYEE, {(ORGANISATION_STRUCTURE_READ, ORG), (JOBS_JOB_READ, OWN)}),
         (Role.SUPER_ADMIN, {(PLATFORM_TENANT_MANAGE, Scope.PLATFORM)}),
     ],
 )

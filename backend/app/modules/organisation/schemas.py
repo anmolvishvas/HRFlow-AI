@@ -1,12 +1,20 @@
 """Request and response bodies for organisation settings (API §5.2; DATABASE §5.1)."""
 
+import uuid
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
-from typing import Annotated
+from typing import Annotated, ClassVar
 from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationInfo,
+    field_validator,
+)
 
 # Ten years: longer than any default in DATABASE §9.6, so a typo cannot keep data forever.
 MAX_RETENTION_DAYS = 3660
@@ -107,3 +115,116 @@ class UpdateOrganisationSettingsRequest(BaseModel):
         if value is None:
             raise ValueError("A value is required; leave the field out to keep it.")
         return value
+
+
+# --- Departments, designations and locations (API §5.2; DATABASE §5.2) -------------
+
+# ISO 3166-2:IN subdivision codes without the `IN-` prefix (DB-17): 28 states and
+# 8 union territories, as updated by ISO in 2023 (CG, TS, UK). To be checked
+# against the ISO Online Browsing Platform before payroll uses it (PRD R-05).
+INDIAN_STATE_CODES = frozenset(
+    {
+        "AN", "AP", "AR", "AS", "BR", "CG", "CH", "DH", "DL", "GA", "GJ", "HP",
+        "HR", "JH", "JK", "KA", "KL", "LA", "LD", "MH", "ML", "MN", "MP", "MZ",
+        "NL", "OD", "PB", "PY", "RJ", "SK", "TN", "TR", "TS", "UK", "UP", "WB",
+    }
+)  # fmt: skip
+
+
+def _clean_text(value: str) -> str:
+    cleaned = " ".join(value.split())
+    if not cleaned:
+        raise ValueError("Enter a value.")
+    return cleaned
+
+
+def _known_state(value: str) -> str:
+    if value not in INDIAN_STATE_CODES:
+        raise ValueError("Use an Indian state or union territory code, such as GJ.")
+    return value
+
+
+# Whitespace is collapsed before the length check, so "  " is empty (DATABASE §5.2).
+Name = Annotated[str, AfterValidator(_clean_text), Field(min_length=1, max_length=120)]
+Code = Annotated[str, AfterValidator(_clean_text), Field(min_length=1, max_length=20)]
+Level = Annotated[int, Field(ge=1, le=20, description="Seniority, 1 to 20")]
+StateCode = Annotated[
+    str,
+    AfterValidator(_known_state),
+    Field(description="ISO 3166-2:IN code without the IN- prefix, such as GJ"),
+]
+
+
+class _Update(BaseModel):
+    """A PATCH body: fields left out keep their value. Only optional columns may be
+    cleared with `null`; the fields named in `required` may not."""
+
+    required: ClassVar[tuple[str, ...]] = ()
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _required_not_null(cls, value: object, info: ValidationInfo) -> object:
+        if value is None and info.field_name in cls.required:
+            raise ValueError("A value is required; leave the field out to keep it.")
+        return value
+
+
+class Department(BaseModel):
+    id: uuid.UUID
+    name: str
+    code: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateDepartmentRequest(BaseModel):
+    name: Name
+    code: Code | None = None
+
+
+class UpdateDepartmentRequest(_Update):
+    required = ("name",)
+    name: Name | None = None
+    code: Code | None = None
+
+
+class Designation(BaseModel):
+    id: uuid.UUID
+    title: str
+    level: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateDesignationRequest(BaseModel):
+    title: Name
+    level: Level | None = None
+
+
+class UpdateDesignationRequest(_Update):
+    required = ("title",)
+    title: Name | None = None
+    level: Level | None = None
+
+
+class Location(BaseModel):
+    id: uuid.UUID
+    name: str
+    city: str | None
+    state_code: str
+    country_code: str = Field(description="Always IN in the MVP")
+    created_at: datetime
+    updated_at: datetime
+
+
+class CreateLocationRequest(BaseModel):
+    name: Name
+    city: Name | None = None
+    state_code: StateCode
+
+
+class UpdateLocationRequest(_Update):
+    required = ("name", "state_code")
+    name: Name | None = None
+    city: Name | None = None
+    state_code: StateCode | None = None

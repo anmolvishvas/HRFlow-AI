@@ -59,6 +59,9 @@ AUTH_INVITE_RESEND = _permission("auth.invite.resend", Scope.ORG)
 # PRD §14 "Organisation settings" (OA full, HR read); API §5.2, FR-ADM-01.
 ORGANISATION_SETTINGS_READ = _permission("organisation.settings.read", Scope.ORG)
 ORGANISATION_SETTINGS_MANAGE = _permission("organisation.settings.manage", Scope.ORG)
+# PRD §14 "Departments, designations, locations" (OA and HR full, others read); API §5.2.
+ORGANISATION_STRUCTURE_READ = _permission("organisation.structure.read", Scope.ORG)
+ORGANISATION_STRUCTURE_MANAGE = _permission("organisation.structure.manage", Scope.ORG)
 # API §12: a job's status is visible to the user who enqueued it, OA and HR.
 JOBS_JOB_READ = _permission("jobs.job.read", Scope.OWN, Scope.ORG)
 
@@ -71,6 +74,8 @@ PERMISSIONS: Mapping[str, Permission] = {
         AUTH_INVITE_RESEND,
         ORGANISATION_SETTINGS_READ,
         ORGANISATION_SETTINGS_MANAGE,
+        ORGANISATION_STRUCTURE_READ,
+        ORGANISATION_STRUCTURE_MANAGE,
         JOBS_JOB_READ,
     )
 }
@@ -86,17 +91,21 @@ ROLE_GRANTS: Mapping[Role, Mapping[Permission, frozenset[Scope]]] = {
         AUTH_INVITE_RESEND: _ORG,
         ORGANISATION_SETTINGS_READ: _ORG,
         ORGANISATION_SETTINGS_MANAGE: _ORG,
+        ORGANISATION_STRUCTURE_READ: _ORG,
+        ORGANISATION_STRUCTURE_MANAGE: _ORG,
         JOBS_JOB_READ: _ORG,
     },
     Role.HR_MANAGER: {
         AUTH_USER_READ: _ORG,
         AUTH_INVITE_RESEND: _ORG,
         ORGANISATION_SETTINGS_READ: _ORG,
+        ORGANISATION_STRUCTURE_READ: _ORG,
+        ORGANISATION_STRUCTURE_MANAGE: _ORG,
         JOBS_JOB_READ: _ORG,
     },
-    Role.RECRUITER: {JOBS_JOB_READ: _OWN},
-    Role.MANAGER: {JOBS_JOB_READ: _OWN},
-    Role.EMPLOYEE: {JOBS_JOB_READ: _OWN},
+    Role.RECRUITER: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
+    Role.MANAGER: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
+    Role.EMPLOYEE: {ORGANISATION_STRUCTURE_READ: _ORG, JOBS_JOB_READ: _OWN},
 }
 
 
