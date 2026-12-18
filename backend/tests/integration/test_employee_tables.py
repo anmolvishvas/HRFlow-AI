@@ -1,5 +1,5 @@
 """Employees, employee_sensitive and employee_job_history: constraints added by
-migration 0011 (DATABASE §5.3, DB-18; PRD FR-EMP-03..05). Cross-tenant checks
+migrations 0011 and 0012 (DATABASE §5.3, DB-18, DB-19; PRD FR-EMP-03..05). Cross-tenant checks
 are in tests/isolation."""
 
 import uuid
@@ -193,17 +193,25 @@ HISTORY_INSERT = """
 """
 
 
-def test_job_history_has_one_entry_per_employee_per_day(
+def test_job_history_keeps_several_entries_for_one_date_latest_last(
     app_engine: Engine, org_id: uuid.UUID, employee_id: uuid.UUID
 ) -> None:
+    # DB-19: a same-day mistake is put right by a later `correction` entry.
     params = {"id": employee_id, "effective_from": "2026-01-05", "reason": "joining"}
     with tenant(app_engine, org_id) as connection:
         connection.execute(text(HISTORY_INSERT), params)
-    with (
-        pytest.raises(IntegrityError, match="uq_employee_job_history_employee_id_effective_from"),
-        tenant(app_engine, org_id) as connection,
-    ):
+    with tenant(app_engine, org_id) as connection:
         connection.execute(text(HISTORY_INSERT), {**params, "reason": "correction"})
+
+    with tenant(app_engine, org_id) as connection:
+        reasons = connection.execute(
+            text("""
+                SELECT change_reason FROM employee_job_history
+                WHERE employee_id = :id ORDER BY effective_from, created_at
+            """),
+            {"id": employee_id},
+        ).scalars()
+        assert list(reasons) == ["joining", "correction"]
 
 
 def test_job_history_rejects_an_unknown_change_reason(
