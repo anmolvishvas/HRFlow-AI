@@ -327,6 +327,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/organisation/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_v1_organisation_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Settings */
+        patch: operations["update_settings_api_v1_organisation_settings_patch"];
+        trace?: never;
+    };
     "/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -492,6 +510,12 @@ export interface components {
             password: string;
         };
         /**
+         * LopProrationMethod
+         * @description How a month's loss-of-pay days are prorated (FR-PAY-04).
+         * @enum {string}
+         */
+        LopProrationMethod: "calendar_days" | "working_days";
+        /**
          * MeResponse
          * @description The signed-in user (API §5.1). `permissions` are for display only: the server
          *     checks every call.
@@ -526,6 +550,39 @@ export interface components {
              * @description True until a bootstrap Super Admin changes their first password (DB-14)
              */
             password_change_required: boolean;
+        };
+        /**
+         * OrganisationSettings
+         * @description The tenant's working settings. AI settings are separate (API §6.1).
+         */
+        OrganisationSettings: {
+            /** Timezone */
+            timezone: string;
+            /**
+             * Currency
+             * @description Always INR in the MVP
+             */
+            currency: string;
+            /** Financial Year Start Month */
+            financial_year_start_month: number;
+            /** Leave Year Start Month */
+            leave_year_start_month: number;
+            /**
+             * Working Days
+             * @description ISO weekdays: 1 is Monday, 7 is Sunday
+             */
+            working_days: number[];
+            /** Full Day Min Minutes */
+            full_day_min_minutes: number;
+            /** Half Day Min Minutes */
+            half_day_min_minutes: number;
+            lop_proration_method: components["schemas"]["LopProrationMethod"];
+            retention_days: components["schemas"]["RetentionSettings"];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /** OrganisationSummary */
         OrganisationSummary: {
@@ -593,6 +650,70 @@ export interface components {
             token: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * RetentionSettings
+         * @description Days each category is kept before the daily purge acts (DATABASE §9.6).
+         *
+         *     The defaults are the §9.6 starting values (DB-07), which are assumptions, not
+         *     legal advice.
+         */
+        RetentionSettings: {
+            /**
+             * Rejected Candidates
+             * @default 180
+             */
+            rejected_candidates: number;
+            /**
+             * Exited Employee Restricted Data
+             * @default 2922
+             */
+            exited_employee_restricted_data: number;
+            /**
+             * Llm Debug Bodies
+             * @default 7
+             */
+            llm_debug_bodies: number;
+            /**
+             * Llm Call Logs
+             * @default 365
+             */
+            llm_call_logs: number;
+            /**
+             * Audit Logs
+             * @default 730
+             */
+            audit_logs: number;
+            /**
+             * Copilot Conversations
+             * @default 365
+             */
+            copilot_conversations: number;
+            /**
+             * Sent Emails
+             * @default 30
+             */
+            sent_emails: number;
+            /**
+             * Read Notifications
+             * @default 180
+             */
+            read_notifications: number;
+            /**
+             * Attrition Scores
+             * @default 365
+             */
+            attrition_scores: number;
+            /**
+             * Finished Background Jobs
+             * @default 90
+             */
+            finished_background_jobs: number;
+            /**
+             * Expired Tokens
+             * @default 30
+             */
+            expired_tokens: number;
         };
         /**
          * Role
@@ -664,6 +785,27 @@ export interface components {
              * @description Seconds until the access token expires
              */
             expires_in: number;
+        };
+        /**
+         * UpdateOrganisationSettingsRequest
+         * @description Fields to change; any left out keep their value. `retention_days` is replaced
+         *     whole. Every column is NOT NULL, so `null` is refused rather than read as "keep".
+         */
+        UpdateOrganisationSettingsRequest: {
+            /** Timezone */
+            timezone?: string | null;
+            /** Financial Year Start Month */
+            financial_year_start_month?: number | null;
+            /** Leave Year Start Month */
+            leave_year_start_month?: number | null;
+            /** Working Days */
+            working_days?: number[] | null;
+            /** Full Day Min Minutes */
+            full_day_min_minutes?: number | null;
+            /** Half Day Min Minutes */
+            half_day_min_minutes?: number | null;
+            lop_proration_method?: components["schemas"]["LopProrationMethod"] | null;
+            retention_days?: components["schemas"]["RetentionSettings"] | null;
         };
         /** UpdateTenantRequest */
         UpdateTenantRequest: {
@@ -1278,6 +1420,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_api_v1_organisation_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganisationSettings"];
+                };
+            };
+        };
+    };
+    update_settings_api_v1_organisation_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrganisationSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganisationSettings"];
+                };
             };
             /** @description Validation Error */
             422: {

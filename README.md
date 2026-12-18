@@ -55,6 +55,8 @@ On a fresh database volume, `infra/postgres/init` creates the three database rol
 
 > **Upgrading from Phase 1:** the database roles are created only on a fresh volume, and `.env.example` gained new variables. Run `make db-reset`, replace `.env` with a new copy of `.env.example`, then `make dev`. This deletes local data (there is none yet).
 
+> **Upgrading to Phase 4:** tenants now get default settings when they are created. A tenant created on an older local database has none (its settings answer 404): run `make db-reset`, then `make dev` and `make seed`.
+
 | URL | What |
 |---|---|
 | http://localhost:5173 | Web app (Vite dev server; proxies `/api` to the API) |

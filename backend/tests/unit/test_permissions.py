@@ -10,6 +10,8 @@ from app.core.permissions import (
     AUTH_USER_MANAGE,
     AUTH_USER_READ,
     JOBS_JOB_READ,
+    ORGANISATION_SETTINGS_MANAGE,
+    ORGANISATION_SETTINGS_READ,
     PERMISSIONS,
     PLATFORM_TENANT_MANAGE,
     ROLE_GRANTS,
@@ -65,12 +67,15 @@ OWN, ORG = Scope.OWN, Scope.ORG
         # PRD §14 "Users and role assignment": OA full, HR read, others none.
         # API §5.1: resend invite is OA and HR.
         # API §12: job status for the user who enqueued it (own), OA and HR (org).
+        # PRD §14 "Organisation settings": OA full, HR read, others none.
         (
             Role.ORG_ADMIN,
             {
                 (AUTH_USER_READ, ORG),
                 (AUTH_USER_MANAGE, ORG),
                 (AUTH_INVITE_RESEND, ORG),
+                (ORGANISATION_SETTINGS_READ, ORG),
+                (ORGANISATION_SETTINGS_MANAGE, ORG),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
             },
@@ -80,6 +85,7 @@ OWN, ORG = Scope.OWN, Scope.ORG
             {
                 (AUTH_USER_READ, ORG),
                 (AUTH_INVITE_RESEND, ORG),
+                (ORGANISATION_SETTINGS_READ, ORG),
                 (JOBS_JOB_READ, ORG),
                 (JOBS_JOB_READ, OWN),
             },

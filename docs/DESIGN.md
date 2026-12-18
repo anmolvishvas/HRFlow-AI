@@ -1,6 +1,6 @@
 # HRFlow AI — Design System & UX Specification (DESIGN.md)
 
-> **Status:** v0.3. Design decisions D-D1 to D-D15 approved by the owner on 16 Dec 2026; D-D16 pending (see §17).
+> **Status:** v0.3. Design decisions D-D1 to D-D15 approved by the owner on 16 Dec 2026, D-D16 on 18 Dec 2026 (see §17).
 > **Date:** 16 Dec 2026
 > **Scope:** visual design and UX for the HRFlow AI web app (Vue 3 + TypeScript + Tailwind CSS).
 > **Companion documents:** `PRD.md` is the product source of truth. This document is the design source of truth.
@@ -1044,7 +1044,7 @@ The Figma file is well aligned with the product's principles: the AI colour rule
 
 ## 17. Design decisions
 
-D-D1 to D-D15 were **approved as recommended** by the owner on 16 Dec 2026. D-D16 is pending.
+D-D1 to D-D15 were **approved as recommended** by the owner on 16 Dec 2026, and D-D16 on 18 Dec 2026.
 
 | ID | Decision | Approved choice |
 |---|---|---|
@@ -1063,7 +1063,7 @@ D-D1 to D-D15 were **approved as recommended** by the owner on 16 Dec 2026. D-D1
 | D-D13 | Agent example in Figma | ✅ Redraw as the onboarding workflow (PRD FR-AGT-01). |
 | D-D14 | Fairness report | ✅ Evaluation artefact in the project report, not an app screen. |
 | D-D15 | Corrected colour tokens (§2.1) | ✅ **Approved** (16 Dec 2026). Figma updated by hand; the owner confirmed it in Figma on 16 Dec 2026. Not yet re-checked through the Figma API, which is rate-limited until about 21 Dec 2026. See the note after this table. |
-| D-D16 | Session-expired modal (§9.3) | ⏳ **Pending owner approval.** Opens over the current page and any open dialog, keeps it, asks only for the password, and cannot be dismissed (Esc and clicks outside do nothing; an exception to "Esc closes the top layer", §10.2). Proposed because closing it would leave a page whose every request fails. |
+| D-D16 | Session-expired modal (§9.3) | ✅ **Approved** (18 Dec 2026). Opens over the current page and any open dialog, keeps it, asks only for the password, and cannot be dismissed (Esc and clicks outside do nothing; an exception to "Esc closes the top layer", §10.2). Proposed because closing it would leave a page whose every request fails. |
 
 **Figma update for D-D15.** The Figma file has no colour styles or variables. Colours are hard-coded on layers, so these changes were applied by hand:
 

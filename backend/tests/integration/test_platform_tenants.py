@@ -11,6 +11,8 @@ from sqlalchemy import Engine, text
 from app.core.config import Settings
 from app.core.errors import Conflict
 from app.modules.auth import service as auth_service
+from app.modules.organisation import service as organisation_service
+from app.modules.organisation.service import OrganisationDeps
 from tests.integration.test_auth_sessions import (
     Accounts,
     accounts,
@@ -69,6 +71,15 @@ def organisation_count(platform_engine: Engine) -> int:
         return count
 
 
+def settings_count(app_engine: Engine, org_id: object) -> int:
+    with app_engine.begin() as connection:
+        connection.execute(text("SELECT set_config('app.org_id', :o, true)"), {"o": str(org_id)})
+        count: int = connection.execute(
+            text("SELECT count(*) FROM organisation_settings")
+        ).scalar_one()
+        return count
+
+
 def tenant_side_invite(
     app_engine: Engine, org_id: object
 ) -> list[tuple[object, list[str], object, object]]:
@@ -111,6 +122,7 @@ def test_creating_a_tenant_invites_its_first_org_admin(
         "active_users": 0,
         "invited_users": 1,
     }
+    assert settings_count(app_engine, tenant_id) == 1  # tenant defaults (DATABASE §11.2)
     # The Super Admin is not a member: the invite records the role, not a user.
     assert tenant_side_invite(app_engine, tenant_id) == [
         (None, ["super_admin"], {"roles": ["org_admin"]}, None)
@@ -146,17 +158,28 @@ def test_a_taken_slug_or_admin_email_creates_nothing(
 def test_a_failed_invite_removes_the_new_organisation(
     api: TestClient,
     platform_engine: Engine,
+    app_engine: Engine,
     platform_token: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    created: list[uuid.UUID] = []
+    create_defaults = organisation_service.create_defaults
+
+    async def recording(deps: OrganisationDeps, organisation_id: uuid.UUID) -> bool:
+        created.append(organisation_id)
+        return await create_defaults(deps, organisation_id)
+
     # The address was free at the check but taken before the invite (a race).
     async def taken(*_args: object, **_kwargs: object) -> uuid.UUID:
         raise Conflict("taken")
 
+    monkeypatch.setattr(organisation_service, "create_defaults", recording)
     monkeypatch.setattr(auth_service, "invite_first_org_admin", taken)
 
     assert create(api, platform_token, "harbour-foods", new_address()).status_code == 409
     assert organisation_count(platform_engine) == 0
+    assert len(created) == 1
+    assert settings_count(app_engine, created[0]) == 0
 
 
 @pytest.mark.parametrize(

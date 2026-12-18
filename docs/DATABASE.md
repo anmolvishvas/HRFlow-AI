@@ -400,13 +400,13 @@ erDiagram
 | working_days | smallint[] | N | ISO weekdays 1–7, 1 to 7 entries; default `{1,2,3,4,5}` | |
 | full_day_min_minutes | smallint | N | default 480; > half-day value | |
 | half_day_min_minutes | smallint | N | default 240 | |
-| lop_proration_method | text | N | `calendar_days`, `working_days` (FR-PAY-04) | |
+| lop_proration_method | text | N | `calendar_days`, `working_days` (FR-PAY-04); tenant default `calendar_days` (§11.2) | |
 | logo_file_id | uuid | Y | → files | |
 | ai_enabled | boolean | N | default true (FR-LLM-07 master switch) | |
-| ai_features | jsonb | N | `{feature_key: bool}`, schema `AIFeatureToggles`; must be a JSON object | |
-| ai_monthly_token_budget | bigint | N | > 0 | |
+| ai_features | jsonb | N | `{feature_key: bool}`, schema `AIFeatureToggles`; must be a JSON object; tenant default `{}` | |
+| ai_monthly_token_budget | bigint | N | > 0; tenant default 2,000,000 (PRD D-16) | |
 | llm_debug_logging_until | timestamptz | Y | Prompt bodies are logged only while this is in the future (FR-LLM-06) | |
-| retention_days | jsonb | N | `{category: days}`, schema `RetentionSettings` (§9.6); must be a JSON object | |
+| retention_days | jsonb | N | `{category: days}`, schema `RetentionSettings` (§9.6); must be a JSON object; tenant default the §9.6 values | |
 | updated_at | timestamptz | N | | |
 | updated_by | uuid | Y | → users | |
 
@@ -1455,7 +1455,7 @@ CREATE POLICY tenant_isolation ON <t> TO hrflow_app
 |---|---|
 | `organisations` | `hrflow_app`: `USING (id = app_current_org())`, so a tenant reads only its own row. `hrflow_platform`: `USING (true)`. `hrflow_owner`: SELECT-only `overview_definer`, for `platform.v_tenant_overview` `[DB-15]`. |
 | `users` | Tenant policy. Super Admin rows (`organisation_id IS NULL`) are never visible to tenants. |
-| `audit_logs` | Tenant policy for reads. Platform events (`organisation_id IS NULL`) are visible only to `hrflow_platform`, through its `platform_events` policy (`USING` and `WITH CHECK organisation_id IS NULL`), which is also how they are written `[DB-14]`. |
+| `audit_logs` (`audit_logs`) | Tenant policy for reads. Platform events (`organisation_id IS NULL`) are visible only to `hrflow_platform`, through its `platform_events` policy (`USING` and `WITH CHECK organisation_id IS NULL`), which is also how they are written `[DB-14]`. |
 | `ml_model_versions` | No RLS (global, read-only for the app) |
 | `langgraph.*` | No RLS. Reachable only through `agent_runs` (RLS) by the worker, which knows the thread ID (ARCHITECTURE §8.2). |
 
@@ -1533,21 +1533,21 @@ Context builders read **only allow-listed columns** (ARCHITECTURE §10.3). `*_en
 
 ### 9.6 Retention
 
-These defaults are configurable in `organisation_settings.retention_days`. They are `[ASSUMPTION]`, not legal advice.
+These defaults are configurable in `organisation_settings.retention_days`. They are `[ASSUMPTION]`, not legal advice. The `RetentionSettings` key for each category is given in brackets; every value is 1 to 3660 days, and `audit_logs` at least 365 `[DB-16]`.
 
 | Category | Default | Action (daily `retention_purge` job) |
 |---|---|---|
-| Rejected candidates | 180 days after rejection | Anonymise `candidates` (name, email, phone); delete resume files and `parsed_resumes`; keep application stage history and scores with no identity |
-| Exited employees' Restricted data | 8 years after exit `[ASSUMPTION]`, because payroll-related records are retained for statutory periods | Null the `employee_sensitive` columns; keep payroll results |
-| `llm_call_logs.debug_body_enc` | 7 days | Set to NULL |
-| `llm_call_logs` rows | 1 year | Delete |
-| `audit_logs` | 2 years (minimum 1, enforced by the purge function) | Delete older rows |
-| Copilot conversations | Until the user deletes them, or 1 year | Delete |
-| `email_outbox` sent rows | 30 days | Delete |
-| `notifications` read | 180 days | Delete |
-| `attrition_scores` | 1 year | Delete |
-| `background_jobs` finished | 90 days | Delete |
-| `refresh_tokens`, `user_tokens` expired | 30 days after expiry | Delete |
+| Rejected candidates (`rejected_candidates`) | 180 days after rejection | Anonymise `candidates` (name, email, phone); delete resume files and `parsed_resumes`; keep application stage history and scores with no identity |
+| Exited employees' Restricted data (`exited_employee_restricted_data`) | 8 years (2922 days) after exit `[ASSUMPTION]`, because payroll-related records are retained for statutory periods | Null the `employee_sensitive` columns; keep payroll results |
+| `llm_call_logs.debug_body_enc` (`llm_debug_bodies`) | 7 days | Set to NULL |
+| `llm_call_logs` rows (`llm_call_logs`) | 1 year | Delete |
+| `audit_logs` (`audit_logs`) | 2 years (minimum 1, enforced by the purge function) | Delete older rows |
+| Copilot conversations (`copilot_conversations`) | Until the user deletes them, or 1 year | Delete |
+| `email_outbox` sent rows (`sent_emails`) | 30 days | Delete |
+| `notifications` read (`read_notifications`) | 180 days | Delete |
+| `attrition_scores` (`attrition_scores`) | 1 year | Delete |
+| `background_jobs` finished (`finished_background_jobs`) | 90 days | Delete |
+| `refresh_tokens`, `user_tokens` expired (`expired_tokens`) | 30 days after expiry | Delete |
 
 ---
 
@@ -1615,7 +1615,7 @@ These defaults are configurable in `organisation_settings.retention_days`. They 
 | Seed | When | Content |
 |---|---|---|
 | **Bootstrap** | Every environment | One Super Admin (credentials from the environment, forced password change), one active `ml_model_versions` row after training |
-| **Tenant defaults** | When an organisation is created (service, not migration) | `organisation_settings` defaults; default leave types and a default policy; salary components (`BASIC`, `HRA`, `SPECIAL`, `PF_EE`, `PF_ER`, `ESI_EE`, `ESI_ER`, `PT`, `TDS`); **statutory rules with `source_reference`, checked by the developer against official sources** (PRD R-05) |
+| **Tenant defaults** | When an organisation is created (service, not migration) | `organisation_settings` defaults (column defaults, plus LOP `calendar_days`, AI budget 2,000,000 tokens, no feature overrides and the §9.6 retention values; created by the organisation module, also for the demo tenants); default leave types and a default policy; salary components (`BASIC`, `HRA`, `SPECIAL`, `PF_EE`, `PF_ER`, `ESI_EE`, `ESI_ER`, `PT`, `TDS`); **statutory rules with `source_reference`, checked by the developer against official sources** (PRD R-05) |
 | **Demo data** | `make seed` (local, staging) | **3 synthetic tenants** from a fixed random seed. Fictional employees (no real people), 12 months of attendance and leave history, 3 locked payroll runs, policy documents written for the project, 2 jobs with ≥ 20 synthetic resumes, OKRs, courses, skills, timesheets. Reproducible from the seed (PRD NFR-PRV-01, §15.3). |
 | **Test fixtures** | pytest | Built with factories per test; never depend on demo data |
 
@@ -1688,3 +1688,4 @@ All approved as recommended by the owner on 16 Dec 2026.
 | DB-13 | Cross-tenant lookup for the email sender (migration 0007) | Same pattern as DB-11. The sender runs for no tenant; `email_due_outbox` (§8.5) returns only outbox and organisation IDs of rows `pending` or `sending` that are due and have attempts left, capped per call, through a SELECT-only `email_definer` owner policy on `email_outbox`. Each row is then claimed and sent in its own tenant context. Approved by the owner on 16 Dec 2026. |
 | DB-14 | Super Admin sign-in and bootstrap (migration 0008) | Super Admin rows have no organisation, so RLS hides them from the app and the platform role has no grant on `users`. Added: `users.password_change_required` (Super Admin rows only) for the forced change of the bootstrap password (API §12); the three definer functions in §8.5; the `platform_events` policy and `SELECT`/`INSERT` on `audit_logs` for `hrflow_platform`, so platform events are written and read with no organisation (§8.3). The bootstrap function refuses once any Super Admin exists, so the platform role cannot create more. Approved by the owner on 17 Dec 2026. |
 | DB-15 | Tenant overview and create rollback (migration 0009) | `platform.v_tenant_overview` (schema `platform`) with user counts per organisation, owned by `hrflow_owner` with a SELECT-only `overview_definer` policy on `organisations`, so the platform role needs no grant on `users`. `DELETE` on `organisations` for `hrflow_platform`: creating a tenant writes the organisation (platform role) and then the first Org Admin invite (app role) in two transactions; if the second fails, the service deletes the new, empty organisation. Approved by the owner on 17 Dec 2026. |
+| DB-16 | Tenant default settings and retention keys (§5.1, §9.6, §11.2) | The columns with no database default get their values from the organisation service when a tenant is created: `lop_proration_method` `calendar_days`, `ai_features` `{}` (every feature follows the master switch), `ai_monthly_token_budget` 2,000,000 (PRD D-16) and `retention_days` with the §9.6 values under the keys listed there (8 years stored as 2922 days). Retention values are limited to 1–3660 days so a typo cannot keep data indefinitely. No migration: the table is unchanged. **Pending the owner's approval.** |
