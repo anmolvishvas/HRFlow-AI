@@ -105,6 +105,38 @@ def make_email_outbox(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
     return outbox_id
 
 
+def _named(connection: Connection, statement: str, org_id: uuid.UUID) -> uuid.UUID:
+    row_id: uuid.UUID = connection.execute(
+        text(statement), {"org_id": org_id, "name": f"Unit {uuid.uuid4().hex[:8]}"}
+    ).scalar_one()
+    return row_id
+
+
+def make_department(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    return _named(
+        connection,
+        "INSERT INTO departments (organisation_id, name) VALUES (:org_id, :name) RETURNING id",
+        org_id,
+    )
+
+
+def make_designation(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    return _named(
+        connection,
+        "INSERT INTO designations (organisation_id, title) VALUES (:org_id, :name) RETURNING id",
+        org_id,
+    )
+
+
+def make_location(connection: Connection, org_id: uuid.UUID) -> uuid.UUID:
+    return _named(
+        connection,
+        "INSERT INTO locations (organisation_id, name, state_code) "
+        "VALUES (:org_id, :name, 'GJ') RETURNING id",
+        org_id,
+    )
+
+
 FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "users": make_user,
     "user_roles": make_user_role,
@@ -114,4 +146,7 @@ FACTORIES: dict[str, Callable[[Connection, uuid.UUID], uuid.UUID]] = {
     "background_jobs": make_background_job,
     "privacy_acknowledgements": make_privacy_acknowledgement,
     "email_outbox": make_email_outbox,
+    "departments": make_department,
+    "designations": make_designation,
+    "locations": make_location,
 }
