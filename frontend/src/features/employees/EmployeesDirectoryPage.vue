@@ -4,6 +4,7 @@
  * searchable and filtered on the server, 25 to a page, sorted by name.
  */
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { RouterLink } from 'vue-router'
 
 import { ApiError } from '@/api/client'
 import FormAlert from '@/components/patterns/FormAlert.vue'
@@ -15,6 +16,7 @@ import { usePermission } from '@/composables/usePermission'
 import { toneForStatus } from '@/lib/statusTone'
 
 import FilterSelect from './FilterSelect.vue'
+import { fullName, STATUS_LABELS } from './labels'
 import {
   DIRECTORY_PAGE_SIZE,
   NO_FILTERS,
@@ -26,13 +28,6 @@ import {
 } from './useDirectory'
 
 const SEARCH_DELAY_MS = 300
-
-const STATUS_LABELS: Record<EmployeeStatus, string> = {
-  onboarding: 'Onboarding',
-  active: 'Active',
-  notice: 'On notice',
-  exited: 'Exited',
-}
 
 const { can } = usePermission()
 // API-25: only these roles see onboarding and exited employees.
@@ -107,10 +102,6 @@ const total = computed(() => data.value?.total ?? 0)
 const first = computed(() => (page.value - 1) * DIRECTORY_PAGE_SIZE + 1)
 const last = computed(() => first.value + (data.value?.items.length ?? 0) - 1)
 const requestId = computed(() => (error.value instanceof ApiError ? error.value.requestId : null))
-
-function fullName(employee: { first_name: string; last_name: string | null }): string {
-  return [employee.first_name, employee.last_name].filter(Boolean).join(' ')
-}
 </script>
 
 <template>
@@ -187,7 +178,14 @@ function fullName(employee: { first_name: string; last_name: string | null }): s
           :key="employee.id"
           class="h-12 border-b border-default last:border-b-0"
         >
-          <td class="px-4 text-body-strong">{{ fullName(employee) }}</td>
+          <td class="px-4">
+            <RouterLink
+              :to="{ name: 'employee-profile', params: { id: employee.id } }"
+              class="text-body-strong text-brand hover:underline"
+            >
+              {{ fullName(employee) }}
+            </RouterLink>
+          </td>
           <td class="px-4 font-mono text-mono text-secondary">{{ employee.employee_code }}</td>
           <td class="px-4">{{ designationName(employee.designation_id) }}</td>
           <td class="px-4">{{ departmentName(employee.department_id) }}</td>
