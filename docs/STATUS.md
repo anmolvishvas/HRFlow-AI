@@ -293,6 +293,5 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 
 ## Open decisions
 
-- API **API-27**: HR changes to employees (fields, job change reason and date rules, manager checks).
 - PRD **D-03**: feedback from the 12 Dec analysis review.
 - **Malformed IDs**: API §2.1 says a malformed ID in the path returns 404, but every route with an ID returns 422 (and `test_job_status_rejects_a_malformed_id` expects 422). To be fixed in one place, in its own PR, once the owner confirms 404.
