@@ -90,6 +90,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { permission: 'employees.directory.read' },
       },
       {
+        path: 'employees/:id',
+        name: 'employee-profile',
+        component: () => import('@/features/employees/EmployeeProfilePage.vue'),
+        meta: { permission: 'employees.directory.read' },
+      },
+      {
         path: ':pathMatch(.*)*',
         name: 'not-found',
         component: () => import('@/features/system/NotFoundPage.vue'),

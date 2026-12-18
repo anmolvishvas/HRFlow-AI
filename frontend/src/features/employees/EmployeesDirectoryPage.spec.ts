@@ -2,6 +2,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 import { bindSession } from '@/api/client'
 import { ME, json, problem, signInAs } from '@/features/auth/fakeApi'
@@ -74,8 +75,16 @@ function directoryQueries(): string[] {
 async function open(): Promise<VueWrapper> {
   // No retry here, so the failure states show at once.
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/employees', name: 'employees', component: EmployeesDirectoryPage },
+      { path: '/employees/:id', name: 'employee-profile', component: { template: '<p />' } },
+    ],
+  })
+  await router.push('/employees')
   mounted = mount(EmployeesDirectoryPage, {
-    global: { plugins: [[VueQueryPlugin, { queryClient }]] },
+    global: { plugins: [router, [VueQueryPlugin, { queryClient }]] },
     attachTo: document.body,
   })
   await flushPromises()
@@ -145,6 +154,7 @@ describe('EmployeesDirectoryPage', () => {
       ['Synthetic2', 'EMP-0002', 'Software Engineer', '—', '—', 'On notice'],
     ])
     expect(wrapper.text()).toContain('Showing 1–2 of 2')
+    expect(wrapper.get('tbody a').attributes('href')).toBe(`/employees/${uuid(1)}`)
     expect(optionLabels(wrapper, 'Department')).toEqual([
       'All departments',
       'Engineering',
