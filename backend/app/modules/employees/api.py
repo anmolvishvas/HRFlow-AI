@@ -16,6 +16,7 @@ from app.core.permissions import (
     EMPLOYEES_DIRECTORY_READ,
     EMPLOYEES_EMPLOYEE_CREATE,
     EMPLOYEES_EMPLOYEE_UPDATE,
+    EMPLOYEES_JOB_HISTORY_READ,
     EMPLOYEES_SENSITIVE_MANAGE,
     EMPLOYEES_SENSITIVE_REVEAL,
     EMPLOYEES_STATUS_CHANGE,
@@ -40,6 +41,7 @@ from app.modules.employees.schemas import (
     EmployeeSort,
     EmployeeStatus,
     EmployeeView,
+    JobHistoryEntry,
     RevealedValue,
     SensitiveField,
     StatusChangeRequest,
@@ -121,6 +123,23 @@ async def get_employee(
     employee_id: Annotated[uuid.UUID, Path()], request: Request, principal: CurrentUser
 ) -> EmployeeView:
     return await service.get_employee(_deps(request), principal, employee_id)
+
+
+@router.get(
+    "/{employee_id}/job-history",
+    dependencies=[Depends(only_query_params("page", "page_size"))],
+    openapi_extra=declare(EMPLOYEES_JOB_HISTORY_READ),
+)
+async def list_job_history(
+    employee_id: Annotated[uuid.UUID, Path()],
+    request: Request,
+    principal: CurrentUser,
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
+) -> Page[JobHistoryEntry]:
+    return await service.list_job_history(
+        _deps(request), principal, employee_id, page=page, page_size=page_size
+    )
 
 
 @router.patch("/{employee_id}", openapi_extra=declare(EMPLOYEES_EMPLOYEE_UPDATE))

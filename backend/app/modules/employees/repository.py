@@ -253,6 +253,42 @@ async def set_status(
     return dict(row) if row is not None else None
 
 
+async def job_history(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    *,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, object]], int]:
+    """An employee's job history, newest first, and the total number of entries."""
+    params = {"organisation_id": organisation_id, "employee_id": employee_id}
+    where = "organisation_id = :organisation_id AND employee_id = :employee_id"
+    total: int = (
+        await session.execute(
+            text(f"SELECT count(*) FROM employee_job_history WHERE {where}"),  # noqa: S608
+            params,
+        )
+    ).scalar_one()
+    rows = (
+        (
+            await session.execute(
+                text(f"""
+                    SELECT id, effective_from, department_id, designation_id, location_id,
+                           manager_id, employment_type, change_reason, recorded_by, created_at
+                    FROM employee_job_history WHERE {where}
+                    ORDER BY effective_from DESC, created_at DESC, id
+                    LIMIT :limit OFFSET :offset
+                """),  # noqa: S608 - fixed fragments
+                {**params, "limit": limit, "offset": offset},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(row) for row in rows], total
+
+
 async def latest_job_change(
     session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
 ) -> date | None:
