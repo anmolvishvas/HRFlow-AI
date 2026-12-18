@@ -172,7 +172,7 @@ const summary = computed(() => {
           >
             Restricted
           </h2>
-          <RestrictedDetails v-if="summary" :summary="summary" />
+          <RestrictedDetails v-if="summary" :employee-id="id" :summary="summary" />
           <p v-else class="px-4 py-6 text-body text-secondary">
             Personal and statutory details are visible to HR and the employee only.
           </p>
