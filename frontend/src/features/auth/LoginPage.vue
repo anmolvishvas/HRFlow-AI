@@ -11,6 +11,7 @@ import FormAlert from '@/components/patterns/FormAlert.vue'
 import HfButton from '@/components/ui/HfButton.vue'
 import HfInput from '@/components/ui/HfInput.vue'
 
+import { describeSignInFailure } from './failure'
 import { safeRedirect } from './redirect'
 import { useSessionStore } from './session'
 
@@ -27,22 +28,6 @@ const submitting = ref(false)
 const attempt = ref(0)
 // Set by the router after a password change ended the session (router.ts).
 const passwordChanged = route.query.changed === '1'
-
-function describe(error: unknown): { message: string; requestId: string | null } {
-  if (error instanceof ApiError && error.status === 401) {
-    return { message: 'Email or password is incorrect.', requestId: null }
-  }
-  if (error instanceof ApiError && error.status === 429) {
-    return {
-      message: 'Too many sign-in attempts. Wait a few minutes, then try again.',
-      requestId: null,
-    }
-  }
-  return {
-    message: "We couldn't sign you in right now. Try again in a moment.",
-    requestId: error instanceof ApiError ? error.requestId : null,
-  }
-}
 
 function showFailure(value: { message: string; requestId: string | null }): void {
   failure.value = value
@@ -68,7 +53,7 @@ async function submit(): Promise<void> {
       fieldErrors.value = error.fieldErrors()
       showFailure({ message: 'Check the highlighted fields.', requestId: null })
     } else {
-      showFailure(describe(error))
+      showFailure(describeSignInFailure(error))
     }
   } finally {
     submitting.value = false

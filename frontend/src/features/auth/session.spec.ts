@@ -70,6 +70,51 @@ describe('session store', () => {
     expect(session.status).toBe('signed-out')
   })
 
+  it('keeps the user when the session expires, and stops asking to refresh', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
+    const session = useSessionStore()
+    await session.signIn(ME.email, 'copper-meadow-signal')
+    fetchMock.mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
+
+    expect(await session.refresh()).toBe(false)
+    expect(await session.refresh()).toBe(false)
+
+    expect(calls().filter((call) => call === 'POST /api/v1/auth/refresh')).toHaveLength(1)
+    expect(session.expired).toBe(true)
+    expect(session.signedIn).toBe(true)
+    expect(session.user?.email).toBe(ME.email)
+    expect(session.accessToken).toBeNull()
+  })
+
+  it('ends the expiry when the user signs in again', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
+    const session = useSessionStore()
+    await session.signIn(ME.email, 'copper-meadow-signal')
+    fetchMock.mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
+    await session.refresh()
+
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
+    await session.signIn(ME.email, 'copper-meadow-signal')
+
+    expect(session.expired).toBe(false)
+    expect(session.accessToken).toBe('tok')
+  })
+
+  it('signs out locally from an expired session', async () => {
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
+    const session = useSessionStore()
+    await session.signIn(ME.email, 'copper-meadow-signal')
+    fetchMock.mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
+    await session.refresh()
+
+    session.leaveExpired()
+
+    expect(session.status).toBe('signed-out')
+    expect(session.endedBy).toBe('signed-out')
+    expect(session.expired).toBe(false)
+    expect(session.user).toBeNull()
+  })
+
   it('shares one refresh between concurrent callers', async () => {
     fetchMock.mockResolvedValue(json(200, TOKEN))
     const session = useSessionStore()

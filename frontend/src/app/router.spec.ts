@@ -136,10 +136,24 @@ describe('session end', () => {
     return router
   }
 
-  it('brings an expired session back to the same page after sign-in', async () => {
+  it('keeps the page when the session expires, for the session-expired dialog', async () => {
     const router = await signedInAt('/some/page')
     fetchMock.mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
     await useSessionStore().refresh()
+    await flushPromises()
+    expect(useSessionStore().expired).toBe(true)
+    expect(router.currentRoute.value.path).toBe('/some/page')
+  })
+
+  it('brings the user back to the same page if signing in again cannot load them', async () => {
+    const router = await signedInAt('/some/page')
+    fetchMock
+      .mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
+      .mockResolvedValueOnce(json(200, TOKEN))
+      .mockResolvedValueOnce(json(500, { type: 'x', title: 'x', status: 500 }))
+    const session = useSessionStore()
+    await session.refresh()
+    await expect(session.signIn(ME.email, 'cedar-lantern-orbit')).rejects.toThrow()
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('login')
     expect(router.currentRoute.value.query).toEqual({ redirect: '/some/page' })

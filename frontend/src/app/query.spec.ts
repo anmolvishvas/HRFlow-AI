@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { bindSession } from '@/api/client'
-import { ME, empty, signInAs } from '@/features/auth/fakeApi'
+import { ME, TOKEN, empty, json, signInAs } from '@/features/auth/fakeApi'
 import { useSessionStore } from '@/features/auth/session'
 
 import { createAppQueryClient, installSessionCacheReset } from './query'
@@ -39,5 +39,23 @@ describe('query client', () => {
     await flushPromises()
 
     expect(queryClient.getQueryData(['platform', 'tenants', 1])).toBeUndefined()
+  })
+
+  it('fetches every query again after the user signs in to an expired session', async () => {
+    await signInAs(ME, fetchMock)
+    const queryClient = createAppQueryClient()
+    installSessionCacheReset(queryClient)
+    queryClient.setQueryData(['platform', 'tenants', 1], { items: [] })
+    const session = useSessionStore()
+    fetchMock.mockResolvedValueOnce(json(401, { type: 'x', title: 'x', status: 401 }))
+    await session.refresh()
+    await flushPromises()
+    expect(queryClient.getQueryState(['platform', 'tenants', 1])?.isInvalidated).toBe(false)
+
+    fetchMock.mockResolvedValueOnce(json(200, TOKEN)).mockResolvedValueOnce(json(200, ME))
+    await session.signIn(ME.email, 'copper-meadow-signal')
+    await flushPromises()
+
+    expect(queryClient.getQueryState(['platform', 'tenants', 1])?.isInvalidated).toBe(true)
   })
 })
