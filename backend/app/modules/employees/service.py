@@ -59,6 +59,8 @@ from app.modules.employees.schemas import (
     EmployeeStatus,
     EmployeeView,
     JobHistoryEntry,
+    OrgChart,
+    OrgChartNode,
     RevealedValue,
     SensitiveField,
     StatusChangeRequest,
@@ -739,6 +741,45 @@ async def list_job_history(
         page_size=page_size,
         total=total,
     )
+
+
+# No list is unbounded (AGENTS §7.3); an org chart is not paged, so it is capped.
+ORG_CHART_LIMIT = 2000
+
+
+async def org_chart(
+    deps: EmployeesDeps, principal: Principal, root_id: uuid.UUID | None
+) -> OrgChart:
+    """The org chart from reporting lines (FR-EMP-09; API §5.2, API-31).
+
+    Every role sees active and notice employees with their name, designation and
+    manager, as a flat list the client arranges into a tree. With `root_id`, only
+    that employee and those below them; an unknown, inactive or other
+    organisation's root is 404. At most `ORG_CHART_LIMIT` nodes, with `truncated`.
+    """
+    require(principal.roles, EMPLOYEES_DIRECTORY_READ, Scope.ORG)
+    organisation_id = principal.organisation_id
+    async with deps.db.transaction(principal.tenant_context) as session:
+        rows = await repository.org_chart(
+            session, organisation_id, root_id, limit=ORG_CHART_LIMIT + 1
+        )
+        if root_id is not None and not rows:
+            raise NotFound
+        kept = rows[:ORG_CHART_LIMIT]
+        designations = sorted({uuid.UUID(str(row["designation_id"])) for row in kept})
+        titles = await organisation_service.designation_titles(
+            session, organisation_id, designations
+        )
+    nodes = [
+        OrgChartNode(
+            id=uuid.UUID(str(row["id"])),
+            name=" ".join(str(part) for part in (row["first_name"], row["last_name"]) if part),
+            designation=titles[uuid.UUID(str(row["designation_id"]))],
+            manager_id=None if row["manager_id"] is None else uuid.UUID(str(row["manager_id"])),
+        )
+        for row in kept
+    ]
+    return OrgChart(items=nodes, truncated=len(rows) > ORG_CHART_LIMIT)
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})

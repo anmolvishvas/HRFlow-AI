@@ -196,6 +196,20 @@ async def active_row(
     return dict(row) if row is not None else None
 
 
+async def designation_titles(
+    session: AsyncSession, organisation_id: uuid.UUID, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Titles of the given designations, deleted ones included."""
+    rows = await session.execute(
+        text("""
+            SELECT id, title FROM designations
+            WHERE organisation_id = :organisation_id AND id = ANY(:ids)
+        """),
+        {"organisation_id": organisation_id, "ids": ids},
+    )
+    return {row.id: row.title for row in rows}
+
+
 async def insert_row(
     session: AsyncSession,
     spec: StructureTable,

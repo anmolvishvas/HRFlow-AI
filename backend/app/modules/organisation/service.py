@@ -284,6 +284,17 @@ async def local_date(session: AsyncSession, now: datetime) -> date:
     return now.astimezone(ZoneInfo((await _current(session)).timezone)).date()
 
 
+async def designation_titles(
+    session: AsyncSession, organisation_id: uuid.UUID, ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """Designation titles by ID, deleted designations included, so a record that
+    still points at one keeps its title.
+
+    Runs in the caller's transaction (used by `employees` for the org chart, API-31).
+    """
+    return await repository.designation_titles(session, organisation_id, ids) if ids else {}
+
+
 async def inactive_structure(
     session: AsyncSession,
     organisation_id: uuid.UUID,

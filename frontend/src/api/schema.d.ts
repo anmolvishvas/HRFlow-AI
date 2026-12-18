@@ -471,6 +471,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/employees/org-chart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Org Chart */
+        get: operations["org_chart_api_v1_employees_org_chart_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/employees/{employee_id}": {
         parameters: {
             query?: never;
@@ -1336,6 +1353,34 @@ export interface components {
              * @description True until a bootstrap Super Admin changes their first password (DB-14)
              */
             password_change_required: boolean;
+        };
+        /**
+         * OrgChart
+         * @description The org chart as a flat list of nodes; `truncated` when it hit the size cap.
+         */
+        OrgChart: {
+            /** Items */
+            items: components["schemas"]["OrgChartNode"][];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * OrgChartNode
+         * @description One person in the org chart (FR-EMP-09; API-31). `manager_id` points at a node
+         *     in the same chart, or is a root when it is null or outside the chart.
+         */
+        OrgChartNode: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Designation */
+            designation: string;
+            /** Manager Id */
+            manager_id: string | null;
         };
         /**
          * OrganisationSettings
@@ -2858,6 +2903,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_chart_api_v1_employees_org_chart_get: {
+        parameters: {
+            query?: {
+                root_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgChart"];
                 };
             };
             /** @description Validation Error */

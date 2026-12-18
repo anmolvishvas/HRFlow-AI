@@ -42,6 +42,7 @@ from app.modules.employees.schemas import (
     EmployeeStatus,
     EmployeeView,
     JobHistoryEntry,
+    OrgChart,
     RevealedValue,
     SensitiveField,
     StatusChangeRequest,
@@ -116,6 +117,20 @@ async def create_employee(
     employee = await service.create_employee(_deps(request), principal, body, now=datetime.now(UTC))
     response.headers["Location"] = f"{router.prefix}/{employee.id}"
     return employee
+
+
+# Declared before `/{employee_id}`, which would otherwise take "org-chart" as an ID.
+@router.get(
+    "/org-chart",
+    dependencies=[Depends(only_query_params("root_id"))],
+    openapi_extra=declare(EMPLOYEES_DIRECTORY_READ),
+)
+async def org_chart(
+    request: Request,
+    principal: CurrentUser,
+    root_id: Annotated[uuid.UUID | None, Query()] = None,
+) -> OrgChart:
+    return await service.org_chart(_deps(request), principal, root_id)
 
 
 @router.get("/{employee_id}", openapi_extra=declare(EMPLOYEES_DIRECTORY_READ))
