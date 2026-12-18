@@ -12,6 +12,7 @@ import { api, ApiError, unwrap } from '@/api/client'
 import FormAlert from '@/components/patterns/FormAlert.vue'
 import HfButton from '@/components/ui/HfButton.vue'
 import HfInput from '@/components/ui/HfInput.vue'
+import { useServerFieldErrors } from '@/composables/useServerFieldErrors'
 
 import { CHECK_FIELDS, describeFailure, type Failure } from './failure'
 import { changePasswordSchema, PASSWORD_HINT } from './schemas'
@@ -20,7 +21,7 @@ import { useSessionStore } from './session'
 const session = useSessionStore()
 const forced = session.mustChangePassword
 
-const { defineField, errors, handleSubmit, isSubmitting, setErrors } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, values } = useForm({
   validationSchema: changePasswordSchema,
   initialValues: { current_password: '', new_password: '', confirm_password: '' },
 })
@@ -28,6 +29,8 @@ const [current, currentAttrs] = defineField('current_password', { validateOnMode
 const [password, passwordAttrs] = defineField('new_password', { validateOnModelUpdate: false })
 const [confirm, confirmAttrs] = defineField('confirm_password', { validateOnModelUpdate: false })
 
+// Kept until the field changes, so the blur check can't clear them (DESIGN §6.3).
+const server = useServerFieldErrors(values)
 const failure = ref<Failure | null>(null)
 const attempt = ref(0)
 const signingOut = ref(false)
@@ -40,6 +43,7 @@ function fail(value: Failure): void {
 const submit = handleSubmit(
   async (values) => {
     failure.value = null
+    server.clear()
     try {
       unwrap(
         await api.POST('/auth/password/change', {
@@ -50,7 +54,7 @@ const submit = handleSubmit(
       session.endLocally()
     } catch (error) {
       if (error instanceof ApiError && error.status === 422) {
-        setErrors(error.fieldErrors())
+        server.set(error.fieldErrors())
         fail(CHECK_FIELDS)
       } else {
         fail(describeFailure(error))
@@ -96,7 +100,7 @@ async function signOut(): Promise<void> {
       type="password"
       autocomplete="current-password"
       required
-      :error="errors.current_password ?? null"
+      :error="errors.current_password ?? server.errors.value.current_password ?? null"
       @blur="currentAttrs.onBlur"
     />
     <HfInput
@@ -106,7 +110,7 @@ async function signOut(): Promise<void> {
       autocomplete="new-password"
       required
       :hint="PASSWORD_HINT"
-      :error="errors.new_password ?? null"
+      :error="errors.new_password ?? server.errors.value.new_password ?? null"
       @blur="passwordAttrs.onBlur"
     />
     <HfInput

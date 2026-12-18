@@ -1,6 +1,6 @@
 # HRFlow AI — Implementation Status (STATUS.md)
 
-> **Last updated:** 18 Dec 2026 (Phase 3, part 3i-7: session-expired dialog).
+> **Last updated:** 18 Dec 2026 (server field errors on the password pages now survive submitting with Enter).
 > **Rules:** see `AGENTS.md` §10. This file is the source for the academic report and must match `main` at every merge. Never mark anything `Implemented` without the evidence below, and never record a number that was not measured.
 
 ## Labels
@@ -282,7 +282,6 @@ Requirement text is shortened; `PRD.md` §7 is authoritative. Priority is the PR
 ## Known limitations
 
 - The dev API (`compose.dev.yml`) runs uvicorn with its default access log, which writes request paths in full, including the invite token in `GET /auth/invites/{token}` (AGENTS §8.2). The app's own request log records only the route template. To be fixed in its own PR.
-- On the Reset password, Accept invite and Change password pages, a server field error (for example "Your current password is incorrect.") disappears when the form is submitted with Enter from a field: focus moves to the error summary and the blur check clears it. Clicking the button keeps it. The Create tenant dialog keeps server errors until the field changes (`useServerFieldErrors`); the other pages get the same fix in their own PR.
 - Reloading the Reset password or Accept invite page after opening an emailed link shows the invalid-link state, because the page removes the token from the address bar; opening the email link again works.
 - The working endpoints are sign-in, password recovery, invites, users and roles, `/me`, the privacy notice and job status. Only sign-in, sign-out, password recovery, invite acceptance, change password, the privacy notice and tenant management have screens so far. Other requirements marked Partial have database tables or core building blocks only; everything else is design only.
 - Super Admins cannot use forgot or reset: a Super Admin who loses the password needs an operator with database access. Their `last_login_at` is not recorded.
