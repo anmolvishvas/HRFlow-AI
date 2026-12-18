@@ -155,3 +155,86 @@ async def insert_job_history(
             "actor": actor,
         },
     )
+
+
+# API field name -> (encrypted column, hint column or None) in `employee_sensitive`.
+SENSITIVE_COLUMNS: Mapping[str, tuple[str, str | None]] = {
+    "date_of_birth": ("date_of_birth_enc", None),
+    "gender": ("gender_enc", None),
+    "personal_address": ("personal_address_enc", None),
+    "emergency_contact": ("emergency_contact_enc", None),
+    "pan": ("pan_enc", "pan_hint"),
+    "uan": ("uan_enc", "uan_hint"),
+    "esi_number": ("esi_number_enc", "esi_hint"),
+    "bank_account": ("bank_account_enc", "bank_account_hint"),
+    "bank_ifsc": ("bank_ifsc_enc", None),
+}
+_SENSITIVE_WRITABLE = frozenset(
+    column for pair in SENSITIVE_COLUMNS.values() for column in pair if column is not None
+)
+
+
+async def joining_date(
+    session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
+) -> date | None:
+    """An employee's joining date, or None if this organisation has no such employee."""
+    joined: date | None = (
+        await session.execute(
+            text("""
+                SELECT date_of_joining FROM employees
+                WHERE organisation_id = :organisation_id AND id = :id
+            """),
+            {"organisation_id": organisation_id, "id": employee_id},
+        )
+    ).scalar_one_or_none()
+    return joined
+
+
+async def upsert_sensitive(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    columns: Mapping[str, object],
+    *,
+    actor: uuid.UUID,
+) -> None:
+    """Set the given encrypted and hint columns, creating the row if needed."""
+    unknown = set(columns) - _SENSITIVE_WRITABLE
+    if unknown or not columns:
+        raise ValueError(f"Not writable in employee_sensitive: {sorted(unknown)}")
+    names = sorted(columns)
+    await session.execute(
+        text(f"""
+            INSERT INTO employee_sensitive (employee_id, organisation_id, updated_by,
+                                            {", ".join(names)})
+            VALUES (:employee_id, :organisation_id, :actor, {", ".join(f":{n}" for n in names)})
+            ON CONFLICT (employee_id) DO UPDATE SET
+                updated_by = EXCLUDED.updated_by,
+                {", ".join(f"{n} = EXCLUDED.{n}" for n in names)}
+        """),  # noqa: S608 - column names checked against SENSITIVE_COLUMNS
+        {**columns, "employee_id": employee_id, "organisation_id": organisation_id, "actor": actor},
+    )
+
+
+async def sensitive_summary(
+    session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
+) -> dict[str, object] | None:
+    """The hints, and for each field whether it has a value; None if there is no row."""
+    recorded = ", ".join(
+        f"{encrypted} IS NOT NULL AS {field}" for field, (encrypted, _) in SENSITIVE_COLUMNS.items()
+    )
+    row = (
+        (
+            await session.execute(
+                text(f"""
+                    SELECT pan_hint, uan_hint, esi_hint, bank_account_hint, {recorded}
+                    FROM employee_sensitive
+                    WHERE organisation_id = :organisation_id AND employee_id = :employee_id
+                """),  # noqa: S608 - column names from SENSITIVE_COLUMNS
+                {"organisation_id": organisation_id, "employee_id": employee_id},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return dict(row) if row is not None else None

@@ -3,11 +3,16 @@
 Only HR Managers create employees (PRD §14, H1). A new employee starts in
 `onboarding`, gets a `joining` job history entry, and can be invited to log in
 with the Employee role in the same transaction (API-22).
+
+Restricted fields (NFR-SEC-05, DATABASE §9.2) are encrypted with `FieldCipher`
+before they reach the database, bound to their column, employee and
+organisation. Only the last 4 characters of PAN, UAN, ESI number and bank
+account are kept in clear, as hints. Audit entries record them as "changed".
 """
 
 import uuid
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,12 +20,27 @@ from app.core import audit, email
 from app.core.audit import AuditActor
 from app.core.auth import Principal
 from app.core.db import Database
-from app.core.errors import Conflict, FieldError, ValidationError
-from app.core.permissions import EMPLOYEES_EMPLOYEE_CREATE, Role, Scope, require
+from app.core.errors import Conflict, FieldError, NotFound, ValidationError
+from app.core.permissions import (
+    EMPLOYEES_EMPLOYEE_CREATE,
+    EMPLOYEES_SENSITIVE_MANAGE,
+    Role,
+    Scope,
+    require,
+)
+from app.core.security import FieldCipher, FieldContext
 from app.modules.auth import service as auth_service
 from app.modules.auth.service import AuthDeps
 from app.modules.employees import repository
-from app.modules.employees.schemas import CreateEmployeeRequest, Employee, EmployeeStatus
+from app.modules.employees.schemas import (
+    CreateEmployeeRequest,
+    EmergencyContact,
+    Employee,
+    EmployeeSensitiveSummary,
+    EmployeeSensitiveValues,
+    EmployeeStatus,
+    SensitiveField,
+)
 from app.modules.organisation import service as organisation_service
 
 STRUCTURE_UNAVAILABLE = {
@@ -30,6 +50,8 @@ STRUCTURE_UNAVAILABLE = {
 }
 MANAGER_UNAVAILABLE = "Choose a current employee as the manager."
 PROBATION_BEFORE_JOINING = "The probation end date cannot be before the joining date."
+BORN_AFTER_JOINING = "The date of birth must be before the joining date."
+HINT_LENGTH = 4
 TAKEN = {
     "employee_code": "An employee with this code already exists.",
     "work_email": "An employee with this work email already exists.",
@@ -40,6 +62,7 @@ TAKEN = {
 class EmployeesDeps:
     db: Database
     auth: AuthDeps
+    cipher: FieldCipher
 
 
 def _actor(principal: Principal) -> AuditActor:
@@ -67,8 +90,66 @@ async def _check_references(
             errors.append(FieldError("manager_id", "not_found", MANAGER_UNAVAILABLE))
     if body.probation_end_date is not None and body.probation_end_date < body.date_of_joining:
         errors.append(FieldError("probation_end_date", "before_joining", PROBATION_BEFORE_JOINING))
+    if body.sensitive is not None:
+        errors.extend(_birth_date_errors(body.sensitive, body.date_of_joining, "sensitive."))
     if errors:
         raise ValidationError(*errors)
+
+
+def _birth_date_errors(
+    values: EmployeeSensitiveValues, joined: date, prefix: str = ""
+) -> list[FieldError]:
+    born = values.date_of_birth
+    if born is None or born < joined:
+        return []
+    return [FieldError(f"{prefix}date_of_birth", "after_joining", BORN_AFTER_JOINING)]
+
+
+def _plaintext(value: object) -> str:
+    """The text that is encrypted: ISO dates, enum values, JSON for the emergency contact."""
+    if isinstance(value, EmergencyContact):
+        return value.model_dump_json()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)
+
+
+def _sent(values: EmployeeSensitiveValues) -> dict[SensitiveField, object]:
+    """The fields the client sent, `null` included, in a fixed order."""
+    return {
+        field: getattr(values, field.value)
+        for field in SensitiveField
+        if field.value in values.model_fields_set
+    }
+
+
+def _encrypted_columns(
+    cipher: FieldCipher,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    sent: dict[SensitiveField, object],
+) -> dict[str, object]:
+    """Column values for `employee_sensitive`: ciphertext bound to the column, employee
+    and organisation, plus hints. `None` clears a field and its hint."""
+    columns: dict[str, object] = {}
+    for field, value in sent.items():
+        encrypted, hint = repository.SENSITIVE_COLUMNS[field.value]
+        plaintext = None if value is None else _plaintext(value)
+        columns[encrypted] = (
+            None
+            if plaintext is None
+            else cipher.encrypt(
+                plaintext,
+                FieldContext("employee_sensitive", encrypted, employee_id, organisation_id),
+            )
+        )
+        if hint is not None:
+            columns[hint] = None if plaintext is None else plaintext[-HINT_LENGTH:]
+    return columns
+
+
+def _changed(sent: dict[SensitiveField, object]) -> dict[str, object]:
+    return {field.value: audit.CHANGED for field in sent}
 
 
 async def create_employee(
@@ -83,8 +164,16 @@ async def create_employee(
     anywhere, is a 409 and creates nothing.
     """
     require(principal.roles, EMPLOYEES_EMPLOYEE_CREATE, Scope.ORG)
+    # Nulls on create set nothing, so only fields with a value are stored.
+    sensitive = {
+        field: value
+        for field, value in (_sent(body.sensitive) if body.sensitive else {}).items()
+        if value is not None
+    }
+    if sensitive:
+        require(principal.roles, EMPLOYEES_SENSITIVE_MANAGE, Scope.ORG)
     organisation_id = principal.organisation_id
-    values = body.model_dump(exclude={"invite"})
+    values = body.model_dump(exclude={"invite", "sensitive"})
     async with deps.db.transaction(principal.tenant_context) as session:
         await _check_references(session, organisation_id, body)
         row = await repository.insert_employee(
@@ -119,17 +208,78 @@ async def create_employee(
             change_reason="joining",
             actor=principal.user_id,
         )
+        if sensitive:
+            await repository.upsert_sensitive(
+                session,
+                organisation_id,
+                employee_id,
+                _encrypted_columns(deps.cipher, organisation_id, employee_id, sensitive),
+                actor=principal.user_id,
+            )
         employee = Employee.model_validate(row)
+        changes = audit.summarise_changes(
+            {}, employee.model_dump(exclude={"id", "version", "created_at", "updated_at"})
+        )
         await audit.record(
             session,
             actor=_actor(principal),
             action="employees.employee.create",
             entity_type="employee",
             entity_id=employee_id,
-            changes=audit.summarise_changes(
-                {}, employee.model_dump(exclude={"id", "version", "created_at", "updated_at"})
-            ),
+            changes={**changes, **_changed(sensitive)},
         )
     if body.invite:
         await email.nudge_sender(deps.auth.queue)
     return employee
+
+
+def _summary(row: dict[str, object] | None) -> EmployeeSensitiveSummary:
+    if row is None:
+        return EmployeeSensitiveSummary(
+            pan_hint=None, uan_hint=None, esi_hint=None, bank_account_hint=None, recorded=[]
+        )
+    return EmployeeSensitiveSummary.model_validate(
+        {**row, "recorded": [field for field in SensitiveField if row[field.value]]}
+    )
+
+
+async def update_sensitive(
+    deps: EmployeesDeps,
+    principal: Principal,
+    employee_id: uuid.UUID,
+    body: EmployeeSensitiveValues,
+) -> EmployeeSensitiveSummary:
+    """Set or clear Restricted fields (FR-EMP-03, FR-EMP-06; API-23).
+
+    Fields left out keep their value; `null` clears one with its hint. Returns
+    hints and which fields have a value, never the values. Audited with each
+    field sent recorded as "changed"; an empty body changes nothing and writes no
+    entry. Another organisation's or an unknown employee is 404.
+    """
+    require(principal.roles, EMPLOYEES_SENSITIVE_MANAGE, Scope.ORG)
+    organisation_id = principal.organisation_id
+    sent = _sent(body)
+    async with deps.db.transaction(principal.tenant_context) as session:
+        joined = await repository.joining_date(session, organisation_id, employee_id)
+        if joined is None:
+            raise NotFound
+        errors = _birth_date_errors(body, joined)
+        if errors:
+            raise ValidationError(*errors)
+        if sent:
+            await repository.upsert_sensitive(
+                session,
+                organisation_id,
+                employee_id,
+                _encrypted_columns(deps.cipher, organisation_id, employee_id, sent),
+                actor=principal.user_id,
+            )
+            await audit.record(
+                session,
+                actor=_actor(principal),
+                action="employees.sensitive.update",
+                entity_type="employee",
+                entity_id=employee_id,
+                changes=_changed(sent),
+            )
+        return _summary(await repository.sensitive_summary(session, organisation_id, employee_id))
