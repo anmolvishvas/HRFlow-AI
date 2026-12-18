@@ -11,6 +11,7 @@ import { api, ApiError, unwrap, type Schemas } from '@/api/client'
 import FormAlert from '@/components/patterns/FormAlert.vue'
 import HfButton from '@/components/ui/HfButton.vue'
 import HfInput from '@/components/ui/HfInput.vue'
+import { useServerFieldErrors } from '@/composables/useServerFieldErrors'
 
 import { CHECK_FIELDS, describeFailure, isInvalidLink, type Failure } from './failure'
 import { takeLinkToken } from './linkToken'
@@ -18,7 +19,7 @@ import { acceptInviteSchema, PASSWORD_HINT } from './schemas'
 
 const token = takeLinkToken(useRoute(), useRouter())
 
-const { defineField, errors, handleSubmit, isSubmitting, setErrors } = useForm({
+const { defineField, errors, handleSubmit, isSubmitting, values } = useForm({
   validationSchema: acceptInviteSchema,
   initialValues: { password: '', confirm_password: '' },
 })
@@ -28,6 +29,8 @@ const [confirm, confirmAttrs] = defineField('confirm_password', { validateOnMode
 type State = 'checking' | 'form' | 'done' | 'invalid-link' | 'unavailable'
 const state = ref<State>(token ? 'checking' : 'invalid-link')
 const invite = ref<Schemas['InviteDetails'] | null>(null)
+// Kept until the field changes, so the blur check can't clear them (DESIGN §6.3).
+const server = useServerFieldErrors(values)
 const failure = ref<Failure | null>(null)
 const attempt = ref(0)
 
@@ -59,6 +62,7 @@ async function checkInvite(): Promise<void> {
 const submit = handleSubmit(
   async (values) => {
     failure.value = null
+    server.clear()
     try {
       unwrap(
         await api.POST('/auth/invites/accept', {
@@ -70,7 +74,7 @@ const submit = handleSubmit(
       if (isInvalidLink(error)) {
         state.value = 'invalid-link'
       } else if (error instanceof ApiError && error.status === 422) {
-        setErrors(error.fieldErrors())
+        server.set(error.fieldErrors())
         fail(CHECK_FIELDS)
       } else {
         fail(describeFailure(error))
@@ -126,7 +130,7 @@ onMounted(() => void checkInvite())
         autocomplete="new-password"
         required
         :hint="PASSWORD_HINT"
-        :error="errors.password ?? null"
+        :error="errors.password ?? server.errors.value.password ?? null"
         @blur="passwordAttrs.onBlur"
       />
       <HfInput

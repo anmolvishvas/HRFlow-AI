@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import AcceptInvitePage from './AcceptInvitePage.vue'
 import { empty, json, problem } from './fakeApi'
-import { fillAndSubmit, mountPage } from './mountPage'
+import { fillAndSubmit, leaveField, mountPage } from './mountPage'
 
 const TOKEN_VALUE = 'c3ludGhldGljLWludml0ZS10b2tlbi12YWx1ZQ'
 const PASSWORD = 'copper-meadow-signal'
@@ -75,6 +75,25 @@ describe('AcceptInvitePage', () => {
     const { wrapper } = await open()
     await fillAndSubmit(wrapper, ['password1234', 'password1234'])
     expect(wrapper.text()).toContain('This password is too common.')
+  })
+
+  it('keeps the server error when focus leaves the field, until the field changes', async () => {
+    fetchMock
+      .mockResolvedValueOnce(json(200, INVITE))
+      .mockResolvedValueOnce(
+        problem(422, 'validation', [
+          { field: 'password', code: 'too_common', message: 'This password is too common.' },
+        ]),
+      )
+    const { wrapper } = await open()
+    await fillAndSubmit(wrapper, ['password1234', 'password1234'])
+
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).toContain('This password is too common.')
+
+    await wrapper.findAll('input')[0]?.setValue('copper-meadow-signal')
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).not.toContain('This password is too common.')
   })
 
   it('does not call the API when the link has no token', async () => {

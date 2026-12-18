@@ -5,7 +5,7 @@ import { bindSession } from '@/api/client'
 
 import ChangePasswordPage from './ChangePasswordPage.vue'
 import { ME, SUPER_ADMIN_FIRST_LOGIN, empty, json, problem } from './fakeApi'
-import { fillAndSubmit, mountPage } from './mountPage'
+import { fillAndSubmit, leaveField, mountPage } from './mountPage'
 import { useSessionStore } from './session'
 
 const CURRENT = 'bootstrap-river-lantern'
@@ -69,6 +69,23 @@ describe('ChangePasswordPage', () => {
     expect(wrapper.text()).toContain('The password is incorrect.')
     expect(wrapper.get('[role="alert"]').text()).toContain('Check the highlighted fields.')
     expect(session.signedIn).toBe(true)
+  })
+
+  it('keeps the server error when focus leaves the field, until the field changes', async () => {
+    const { wrapper } = await open(ME)
+    fetchMock.mockResolvedValueOnce(
+      problem(422, 'validation', [
+        { field: 'current_password', code: 'incorrect', message: 'The password is incorrect.' },
+      ]),
+    )
+    await fillAndSubmit(wrapper, ['wrong-password', NEW_PASSWORD, NEW_PASSWORD])
+
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).toContain('The password is incorrect.')
+
+    await wrapper.findAll('input')[0]?.setValue('another-try-here')
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).not.toContain('The password is incorrect.')
   })
 
   it('shows an unexpected failure with its request ID', async () => {

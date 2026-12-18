@@ -44,3 +44,14 @@ export async function fillAndSubmit(wrapper: VueWrapper, values: string[]): Prom
   })
   await flushPromises()
 }
+
+/**
+ * Moves focus out of an input, as happens when Enter submits the form and the error
+ * summary takes focus; waits for the blur validation to finish.
+ */
+export async function leaveField(wrapper: VueWrapper, index: number): Promise<void> {
+  await wrapper.findAll('input')[index]?.trigger('blur')
+  await flushPromises()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await flushPromises()
+}

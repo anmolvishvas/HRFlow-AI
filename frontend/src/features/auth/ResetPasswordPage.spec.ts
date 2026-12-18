@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { empty, problem } from './fakeApi'
-import { fillAndSubmit, mountPage } from './mountPage'
+import { fillAndSubmit, leaveField, mountPage } from './mountPage'
 import ResetPasswordPage from './ResetPasswordPage.vue'
 
 const TOKEN_VALUE = 'Zm9vYmFyLXN5bnRoZXRpYy1yZXNldC10b2tlbg'
@@ -58,6 +58,23 @@ describe('ResetPasswordPage', () => {
     const input = wrapper.findAll('input')[0]
     expect(input?.attributes('aria-invalid')).toBe('true')
     expect(wrapper.text()).toContain('This password is too common.')
+  })
+
+  it('keeps the server error when focus leaves the field, until the field changes', async () => {
+    fetchMock.mockResolvedValueOnce(
+      problem(422, 'validation', [
+        { field: 'new_password', code: 'too_common', message: 'This password is too common.' },
+      ]),
+    )
+    const { wrapper } = await open()
+    await fillAndSubmit(wrapper, ['password1234', 'password1234'])
+
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).toContain('This password is too common.')
+
+    await wrapper.findAll('input')[0]?.setValue('copper-meadow-signal')
+    await leaveField(wrapper, 0)
+    expect(wrapper.text()).not.toContain('This password is too common.')
   })
 
   it('offers a new link when the link is used or expired', async () => {
