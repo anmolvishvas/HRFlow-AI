@@ -213,6 +213,46 @@ async def update_employee(
     return dict(row) if row is not None else None
 
 
+async def set_status(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    *,
+    status: str,
+    exit_date: date | None,
+    exit_reason: str | None,
+    version: int,
+    actor: uuid.UUID,
+) -> dict[str, object] | None:
+    """Set the lifecycle status and exit fields if `version` is current; None if not."""
+    row = (
+        (
+            await session.execute(
+                text(f"""
+                    UPDATE employees
+                    SET status = :status, exit_date = :exit_date, exit_reason = :exit_reason,
+                        version = version + 1, updated_by = :actor
+                    WHERE organisation_id = :organisation_id AND id = :id
+                      AND version = :version
+                    RETURNING {RETURNED}
+                """),  # noqa: S608 - fixed column list
+                {
+                    "status": status,
+                    "exit_date": exit_date,
+                    "exit_reason": exit_reason,
+                    "organisation_id": organisation_id,
+                    "id": employee_id,
+                    "version": version,
+                    "actor": actor,
+                },
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return dict(row) if row is not None else None
+
+
 async def latest_job_change(
     session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
 ) -> date | None:

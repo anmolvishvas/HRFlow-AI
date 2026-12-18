@@ -1060,6 +1060,36 @@ async def replace_roles(
     return _summary(updated)
 
 
+async def deactivate_in_transaction(
+    session: AsyncSession, user_id: uuid.UUID, *, actor: AuditActor
+) -> bool:
+    """Deactivate a user in the caller's transaction: bump `token_version`, revoke
+    refresh tokens and audit it. False if the user was already deactivated.
+
+    Used by `employees` when an employee exits (API §5.2, API-29). The caller checks
+    its own permission and, after committing, clears the cached session state with
+    `evict_principal` so access ends at once.
+    """
+    target = await _target(session, user_id)
+    if target.status == UserStatus.DEACTIVATED:
+        return False
+    if not await repository.bump_version(session, user_id, target.token_version):
+        raise Conflict(STALE_USER)
+    await repository.set_status(session, user_id, UserStatus.DEACTIVATED)
+    await repository.revoke_user_refresh_tokens(session, user_id)
+    await audit.record(
+        session,
+        actor=actor,
+        action="auth.user.deactivate",
+        entity_type="user",
+        entity_id=user_id,
+        changes=audit.summarise_changes(
+            {"status": target.status}, {"status": UserStatus.DEACTIVATED.value}
+        ),
+    )
+    return True
+
+
 async def deactivate_user(deps: AuthDeps, principal: Principal, user_id: uuid.UUID) -> UserSummary:
     """Deactivate a user: their sessions end at once (FR-AUTH-09)."""
     require(principal.roles, AUTH_USER_MANAGE, Scope.ORG)
@@ -1070,20 +1100,7 @@ async def deactivate_user(deps: AuthDeps, principal: Principal, user_id: uuid.UU
             return _summary(target)
         if user_id == principal.user_id:
             raise Conflict(OWN_ACCOUNT)
-        if not await repository.bump_version(session, user_id, target.token_version):
-            raise Conflict(STALE_USER)
-        await repository.set_status(session, user_id, UserStatus.DEACTIVATED)
-        await repository.revoke_user_refresh_tokens(session, user_id)
-        await audit.record(
-            session,
-            actor=_actor(principal),
-            action="auth.user.deactivate",
-            entity_type="user",
-            entity_id=user_id,
-            changes=audit.summarise_changes(
-                {"status": target.status}, {"status": UserStatus.DEACTIVATED.value}
-            ),
-        )
+        await deactivate_in_transaction(session, user_id, actor=_actor(principal))
         updated = await _target(session, user_id)
     await evict_principal(deps.redis, TenantContext(principal.organisation_id, user_id))
     return _summary(updated)
