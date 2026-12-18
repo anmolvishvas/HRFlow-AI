@@ -202,8 +202,9 @@ REQUIRED_ON_UPDATE = (
 
 
 class UpdateEmployeeRequest(BaseModel):
-    """HR changes to personal and job fields (API §5.2, API-27). Fields left out keep
-    their value. A job change needs `change_reason` and `effective_from`."""
+    """Changes to personal and job fields (API §5.2, API-27, API-28). Fields left out
+    keep their value. A job change needs `change_reason` and `effective_from`. The
+    employee may send only `phone` and `emergency_contact` for their own record."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -217,6 +218,7 @@ class UpdateEmployeeRequest(BaseModel):
     location_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
     employment_type: EmploymentType | None = None
+    emergency_contact: EmergencyContact | None = None
     change_reason: JobChangeReason | None = None
     effective_from: date | None = None
 

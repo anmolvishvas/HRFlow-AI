@@ -182,17 +182,18 @@ async def update_employee(
     version: int,
     actor: uuid.UUID,
 ) -> dict[str, object] | None:
-    """Set the given columns and bump `version` if it is still `version`; None if not."""
+    """Set the given columns, if any, and bump `version` if it is still `version`;
+    None if not."""
     unknown = set(values) - UPDATABLE_COLUMNS
-    if unknown or not values:
+    if unknown:
         raise ValueError(f"Not updatable in employees: {sorted(unknown)}")
-    assignments = ", ".join(f"{name} = :{name}" for name in sorted(values))
+    assignments = "".join(f"{name} = :{name}, " for name in sorted(values))
     row = (
         (
             await session.execute(
                 text(f"""
                     UPDATE employees
-                    SET {assignments}, version = version + 1, updated_by = :actor
+                    SET {assignments}version = version + 1, updated_by = :actor
                     WHERE organisation_id = :organisation_id AND id = :id
                       AND version = :version
                     RETURNING {RETURNED}

@@ -267,3 +267,80 @@ def test_a_change_needs_a_signed_in_user(api: TestClient) -> None:
     response = api.patch(f"{EMPLOYEES}/{uuid.uuid4()}", json={"version": 1})
 
     assert response.status_code == 401
+
+
+# --- The employee's own contact details (FR-EMP-07, API-28) ---------------------------
+
+CONTACT = {"name": "Ravi Patel", "relation": "Brother", "phone": "+919825012345"}
+
+
+def revealed_contact(people: People, employee_id: str) -> Response:
+    response: Response = people.api.post(
+        f"{EMPLOYEES}/{employee_id}/sensitive/emergency_contact/reveal",
+        headers=bearer(people.hr_token),
+    )
+    return response
+
+
+def test_an_employee_changes_their_own_phone_and_emergency_contact(people: People) -> None:
+    employee_id = people.employee()
+    token = people.login_for(employee_id, "employee")
+
+    response = patch(
+        people, employee_id, {"phone": "+919825099999", "emergency_contact": CONTACT}, token
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["view"], body["phone"], body["version"]) == ("self", "+919825099999", 2)
+    assert "emergency_contact" in body["sensitive"]["recorded"]
+    assert revealed_contact(people, employee_id).json()["value"] == CONTACT
+    assert update_audits(people) == [
+        {"phone": {"old": None, "new": "+919825099999"}, "emergency_contact": "changed"}
+    ]
+
+
+def test_an_emergency_contact_change_alone_bumps_the_version_and_null_clears_it(
+    people: People,
+) -> None:
+    employee_id = people.employee()
+    token = people.login_for(employee_id, "employee")
+
+    assert patch(people, employee_id, {"emergency_contact": CONTACT}, token).json()["version"] == 2
+    same = patch(people, employee_id, {"emergency_contact": CONTACT, "version": 2}, token)
+    assert same.json()["version"] == 2  # unchanged: no new version, no audit
+    cleared = patch(people, employee_id, {"emergency_contact": None, "version": 2}, token)
+
+    assert cleared.json()["version"] == 3
+    assert revealed_contact(people, employee_id).status_code == 404
+    assert len(update_audits(people)) == 2
+
+
+@pytest.mark.parametrize(
+    "body", [{"last_name": "Shah"}, {"employment_type": "contract"}, {"change_reason": "transfer"}]
+)
+def test_an_employee_cannot_change_other_fields_of_their_own(
+    people: People, body: dict[str, object]
+) -> None:
+    employee_id = people.employee()
+    token = people.login_for(employee_id, "employee")
+
+    assert patch(people, employee_id, {"phone": "+919825099999", **body}, token).status_code == 403
+    assert update_audits(people) == []
+
+
+def test_an_employee_cannot_change_a_colleague(people: People) -> None:
+    own_id = people.employee(work_email="own@example.test", employee_code="E-OWN")
+    colleague_id = people.employee(work_email="col@example.test", employee_code="E-COL")
+    token = people.login_for(own_id, "employee")
+
+    assert patch(people, colleague_id, {"phone": "+919825099999"}, token).status_code == 403
+
+
+def test_a_manager_without_the_employee_role_cannot_change_their_own_contact(
+    people: People,
+) -> None:
+    employee_id = people.employee()
+    token = people.login_for(employee_id, "manager")
+
+    assert patch(people, employee_id, {"phone": "+919825099999"}, token).status_code == 403

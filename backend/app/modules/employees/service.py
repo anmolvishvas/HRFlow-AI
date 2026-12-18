@@ -21,8 +21,9 @@ from app.core import audit, email, ratelimit
 from app.core.audit import AuditActor
 from app.core.auth import Principal
 from app.core.db import Database
-from app.core.errors import Conflict, FieldError, NotFound, ValidationError
+from app.core.errors import Conflict, FieldError, Forbidden, NotFound, ValidationError
 from app.core.permissions import (
+    EMPLOYEES_CONTACT_UPDATE,
     EMPLOYEES_DIRECTORY_READ,
     EMPLOYEES_DIRECTORY_READ_INACTIVE,
     EMPLOYEES_EMPLOYEE_CREATE,
@@ -82,6 +83,8 @@ JOB_CHANGE_DETAIL = {
 }
 NO_JOB_CHANGE = "Only give this with a change to a job field."
 BEFORE_LATEST_CHANGE = "The date cannot be before the employee's latest job change."
+HR_ONLY_FIELDS = "You can change only your own phone and emergency contact."
+SELF_SERVICE_FIELDS = frozenset({"version", "phone", "emergency_contact"})
 EFFECTIVE_IN_FUTURE = "The date cannot be after today, or after the joining date if that is later."
 HINT_LENGTH = 4
 TAKEN = {
@@ -317,6 +320,22 @@ async def update_sensitive(
         return _summary(await repository.sensitive_summary(session, organisation_id, employee_id))
 
 
+async def _decrypted(
+    deps: EmployeesDeps,
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    employee_id: uuid.UUID,
+    field: SensitiveField,
+) -> str | None:
+    """A Restricted field in plain text, or None if it has no value."""
+    encrypted, _ = repository.SENSITIVE_COLUMNS[field.value]
+    stored = await repository.sensitive_value(session, organisation_id, employee_id, encrypted)
+    if stored is None:
+        return None
+    context = FieldContext("employee_sensitive", encrypted, employee_id, organisation_id)
+    return deps.cipher.decrypt(stored, context)
+
+
 async def reveal_sensitive(
     deps: EmployeesDeps, principal: Principal, employee_id: uuid.UUID, field: SensitiveField
 ) -> RevealedValue:
@@ -329,7 +348,6 @@ async def reveal_sensitive(
     """
     require(principal.roles, EMPLOYEES_SENSITIVE_REVEAL, Scope.OWN)
     organisation_id = principal.organisation_id
-    encrypted, _ = repository.SENSITIVE_COLUMNS[field.value]
     async with deps.db.transaction(principal.tenant_context) as session:
         row = await repository.employee(session, organisation_id, employee_id)
         if row is None:
@@ -338,12 +356,9 @@ async def reveal_sensitive(
             require(principal.roles, EMPLOYEES_SENSITIVE_REVEAL, Scope.ORG)
         # Counted before the value is read, so probing empty fields also uses the limit.
         await ratelimit.hit(deps.auth.redis, ratelimit.REVEAL_PER_USER, str(principal.user_id))
-        stored = await repository.sensitive_value(session, organisation_id, employee_id, encrypted)
-        if stored is None:
+        plaintext = await _decrypted(deps, session, organisation_id, employee_id, field)
+        if plaintext is None:
             raise NotFound(NOT_RECORDED)
-        plaintext = deps.cipher.decrypt(
-            stored, FieldContext("employee_sensitive", encrypted, employee_id, organisation_id)
-        )
         await audit.record(
             session,
             actor=_actor(principal),
@@ -446,6 +461,15 @@ async def _update_errors(
     return errors
 
 
+async def _emergency_contact(
+    deps: EmployeesDeps, session: AsyncSession, organisation_id: uuid.UUID, employee_id: uuid.UUID
+) -> EmergencyContact | None:
+    stored = await _decrypted(
+        deps, session, organisation_id, employee_id, SensitiveField.EMERGENCY_CONTACT
+    )
+    return None if stored is None else EmergencyContact.model_validate_json(stored)
+
+
 async def update_employee(
     deps: EmployeesDeps,
     principal: Principal,
@@ -453,22 +477,33 @@ async def update_employee(
     body: UpdateEmployeeRequest,
     *,
     now: datetime,
-) -> Employee:
-    """Change personal and job fields (FR-EMP-03, FR-EMP-05; API §5.2, API-27).
+) -> EmployeeView:
+    """Change personal and job fields (FR-EMP-03, FR-EMP-05, FR-EMP-07; API §5.2,
+    API-27, API-28).
 
-    A stale `version` or an exited employee is 409. A change to a job field
+    HR may change any listed field; an employee only their own `phone` and
+    `emergency_contact` (other fields, or another employee, are 403). The emergency
+    contact is stored encrypted and audited as "changed". The response is the view
+    `GET /employees/{id}` gives the caller. A stale `version` or an exited employee
+    is 409. A change to a job field
     appends a job history entry with `change_reason`, effective on
     `effective_from`, which is not before the latest entry and not after today
     in the organisation's timezone (or the joining date, if later). A manager
     who is the employee or reports to them is 422 `own_manager` or `cycle`.
     Audited with old and new values. Sending only current values changes nothing.
     """
-    require(principal.roles, EMPLOYEES_EMPLOYEE_UPDATE, Scope.ORG)
+    hr = has_permission(principal.roles, EMPLOYEES_EMPLOYEE_UPDATE, Scope.ORG)
+    if not hr:
+        require(principal.roles, EMPLOYEES_CONTACT_UPDATE, Scope.OWN)
     organisation_id = principal.organisation_id
     async with deps.db.transaction(principal.tenant_context) as session:
         row = await repository.employee(session, organisation_id, employee_id)
         if row is None:
             raise NotFound
+        if not hr and (
+            row["user_id"] != principal.user_id or not body.model_fields_set <= SELF_SERVICE_FIELDS
+        ):
+            raise Forbidden(HR_ONLY_FIELDS)
         if row["version"] != body.version:
             raise Conflict(STALE_EMPLOYEE)
         if row["status"] == EmployeeStatus.EXITED:
@@ -478,8 +513,12 @@ async def update_employee(
         errors = await _update_errors(session, principal, current, body, changed, now=now)
         if errors:
             raise ValidationError(*errors)
-        if not changed:
-            return current  # API §2.4: nothing to change
+        contact_changed = "emergency_contact" in body.model_fields_set and (
+            body.emergency_contact
+            != await _emergency_contact(deps, session, organisation_id, employee_id)
+        )
+        if not changed and not contact_changed:
+            return await _view(session, principal, row)  # API §2.4: nothing to change
         updated = await repository.update_employee(
             session,
             organisation_id,
@@ -493,6 +532,18 @@ async def update_employee(
         audit_changes = audit.summarise_changes(
             {field: getattr(current, field) for field in changed}, changed
         )
+        if contact_changed:
+            contact: dict[SensitiveField, object] = {
+                SensitiveField.EMERGENCY_CONTACT: body.emergency_contact
+            }
+            await repository.upsert_sensitive(
+                session,
+                organisation_id,
+                employee_id,
+                _encrypted_columns(deps.cipher, organisation_id, employee_id, contact),
+                actor=principal.user_id,
+            )
+            audit_changes.update(_changed(contact))
         if body.change_reason is not None and body.effective_from is not None:
             await repository.insert_job_history(
                 session,
@@ -514,7 +565,7 @@ async def update_employee(
             entity_id=employee_id,
             changes=audit_changes,
         )
-        return Employee.model_validate(updated)
+        return await _view(session, principal, updated)
 
 
 INACTIVE_STATUSES = frozenset({EmployeeStatus.ONBOARDING, EmployeeStatus.EXITED})
@@ -542,36 +593,42 @@ async def get_employee(
     themselves: otherwise they are 404, like another organisation's ID.
     """
     require(principal.roles, EMPLOYEES_DIRECTORY_READ, Scope.ORG)
-    roles, organisation_id = principal.roles, principal.organisation_id
     async with deps.db.transaction(principal.tenant_context) as session:
-        row = await repository.employee(session, organisation_id, employee_id)
+        row = await repository.employee(session, principal.organisation_id, employee_id)
         if row is None:
             raise NotFound
+        return await _view(session, principal, row)
 
-        async def sensitive() -> EmployeeSensitiveSummary:
-            return _summary(
-                await repository.sensitive_summary(session, organisation_id, employee_id)
-            )
 
-        if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) and has_permission(
-            roles, EMPLOYEES_SENSITIVE_READ, Scope.ORG
-        ):
-            return EmployeeHRView.model_validate({**row, "sensitive": await sensitive()})
-        own = row["user_id"] == principal.user_id
-        if own and has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.OWN):
-            if has_permission(roles, EMPLOYEES_SENSITIVE_READ, Scope.OWN):
-                return EmployeeSelfView.model_validate({**row, "sensitive": await sensitive()})
-            return EmployeeProfileView.model_validate(row)
-        if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) or (
-            has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.TEAM)
-            and await _in_team(session, principal, employee_id)
-        ):
-            return EmployeeProfileView.model_validate(row)
-        if row["status"] in INACTIVE_STATUSES and not has_permission(
-            roles, EMPLOYEES_DIRECTORY_READ_INACTIVE, Scope.ORG
-        ):
-            raise NotFound
-        return EmployeeDirectoryView.model_validate(row)
+async def _view(
+    session: AsyncSession, principal: Principal, row: dict[str, object]
+) -> EmployeeView:
+    """The employee as the caller may see them (API-24)."""
+    roles, organisation_id = principal.roles, principal.organisation_id
+    employee_id = uuid.UUID(str(row["id"]))
+
+    async def sensitive() -> EmployeeSensitiveSummary:
+        return _summary(await repository.sensitive_summary(session, organisation_id, employee_id))
+
+    if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) and has_permission(
+        roles, EMPLOYEES_SENSITIVE_READ, Scope.ORG
+    ):
+        return EmployeeHRView.model_validate({**row, "sensitive": await sensitive()})
+    own = row["user_id"] == principal.user_id
+    if own and has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.OWN):
+        if has_permission(roles, EMPLOYEES_SENSITIVE_READ, Scope.OWN):
+            return EmployeeSelfView.model_validate({**row, "sensitive": await sensitive()})
+        return EmployeeProfileView.model_validate(row)
+    if has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.ORG) or (
+        has_permission(roles, EMPLOYEES_EMPLOYEE_READ, Scope.TEAM)
+        and await _in_team(session, principal, employee_id)
+    ):
+        return EmployeeProfileView.model_validate(row)
+    if row["status"] in INACTIVE_STATUSES and not has_permission(
+        roles, EMPLOYEES_DIRECTORY_READ_INACTIVE, Scope.ORG
+    ):
+        raise NotFound
+    return EmployeeDirectoryView.model_validate(row)
 
 
 @dataclass(frozen=True, slots=True)
